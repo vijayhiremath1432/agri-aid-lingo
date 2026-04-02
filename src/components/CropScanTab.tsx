@@ -1,32 +1,46 @@
 import { useState, useRef } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Camera, Upload, Loader2, Leaf, Bug, FlaskConical } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Camera, Upload, Loader2, Leaf } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 
 const CropScanTab = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [image, setImage] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     const reader = new FileReader();
-    reader.onload = () => {
-      setImage(reader.result as string);
+    reader.onload = async () => {
+      const base64 = reader.result as string;
+      setImage(base64);
       setResult(null);
-      simulateAnalysis();
+      setError(null);
+      setAnalyzing(true);
+
+      try {
+        const { data, error: fnError } = await supabase.functions.invoke("crop-analyze", {
+          body: { imageBase64: base64, language },
+        });
+
+        if (fnError) throw fnError;
+        if (data?.error) throw new Error(data.error);
+
+        setResult(data.analysis);
+      } catch (err: any) {
+        console.error("Analysis error:", err);
+        setError(err.message || "Failed to analyze image. Please try again.");
+      } finally {
+        setAnalyzing(false);
+      }
     };
     reader.readAsDataURL(file);
-  };
-
-  const simulateAnalysis = () => {
-    setAnalyzing(true);
-    setTimeout(() => {
-      setAnalyzing(false);
-      setResult("analysis_ready");
-    }, 3000);
   };
 
   return (
@@ -75,34 +89,24 @@ const CropScanTab = () => {
               <Loader2 className="w-6 h-6 text-primary animate-spin" />
               <span className="font-semibold text-foreground">{t("analyzing")}</span>
             </div>
+          ) : error ? (
+            <div className="bg-destructive/10 rounded-2xl p-5 border border-destructive/20">
+              <p className="text-destructive font-semibold">{error}</p>
+            </div>
           ) : result ? (
-            <div className="space-y-3">
-              <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
-                <div className="flex items-center gap-3 mb-3">
-                  <Leaf className="w-5 h-5 text-success" />
-                  <span className="font-heading font-bold text-foreground">{t("cropAnalysis")}</span>
-                </div>
-                <p className="text-muted-foreground text-sm">Rice (Oryza sativa) — healthy growth stage detected. Paddy appears to be in the tillering phase.</p>
+            <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
+              <div className="flex items-center gap-3 mb-3">
+                <Leaf className="w-5 h-5 text-success" />
+                <span className="font-heading font-bold text-foreground">AI {t("cropAnalysis")}</span>
               </div>
-              <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
-                <div className="flex items-center gap-3 mb-3">
-                  <FlaskConical className="w-5 h-5 text-secondary" />
-                  <span className="font-heading font-bold text-foreground">{t("soilHealth")}</span>
-                </div>
-                <p className="text-muted-foreground text-sm">Soil appears clay-loam type. Recommended: NPK fertilizer (20-20-20) for balanced nutrition.</p>
-              </div>
-              <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
-                <div className="flex items-center gap-3 mb-3">
-                  <Bug className="w-5 h-5 text-accent" />
-                  <span className="font-heading font-bold text-foreground">{t("diseaseDetection")}</span>
-                </div>
-                <p className="text-muted-foreground text-sm">No disease detected. Preventive measure: Apply neem oil spray every 15 days.</p>
+              <div className="prose prose-sm max-w-none text-foreground [&_strong]:text-foreground [&_li]:text-muted-foreground [&_p]:text-muted-foreground">
+                <ReactMarkdown>{result}</ReactMarkdown>
               </div>
             </div>
           ) : null}
 
           <button
-            onClick={() => { setImage(null); setResult(null); }}
+            onClick={() => { setImage(null); setResult(null); setError(null); }}
             className="w-full py-3 rounded-xl border border-border bg-card font-semibold text-foreground active:scale-[0.98] transition-transform"
           >
             ← {t("back")}

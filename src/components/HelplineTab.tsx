@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Send, Mic, MicOff, Bot, User } from "lucide-react";
+import { Send, Mic, MicOff, Bot, User, Loader2 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 
 interface Message {
   id: string;
@@ -8,33 +9,13 @@ interface Message {
   content: string;
 }
 
-const sampleResponses: Record<string, Record<string, string>> = {
-  en: {
-    default: "I'm your farming assistant! I can help with crop advice, soil health, pest control, weather planning, and government schemes. What would you like to know?",
-    crop: "For the current season, I recommend planting drought-resistant varieties like Ragi or Jowar. Ensure proper spacing of 30cm between plants. Use organic compost as base fertilizer.",
-    soil: "Based on typical soil conditions in your area, I recommend getting a Soil Health Card test. Apply lime if pH is below 6.0. Add organic matter like farmyard manure to improve soil structure.",
-    pest: "For common pest issues: Use neem oil spray (5ml/L water) every 15 days as preventive measure. For severe infestations, contact your local Krishi Vigyan Kendra for targeted solutions.",
-  },
-  hi: {
-    default: "मैं आपका कृषि सहायक हूं! मैं फसल सलाह, मिट्टी का स्वास्थ्य, कीट नियंत्रण, मौसम योजना और सरकारी योजनाओं में मदद कर सकता हूं। आप क्या जानना चाहेंगे?",
-    crop: "वर्तमान मौसम के लिए, मैं सूखा-प्रतिरोधी किस्में जैसे रागी या ज्वार लगाने की सलाह देता हूं। पौधों के बीच 30 सेमी की उचित दूरी सुनिश्चित करें।",
-    soil: "मैं मिट्टी स्वास्थ्य कार्ड परीक्षण कराने की सलाह देता हूं। अगर pH 6.0 से कम है तो चूना डालें। मिट्टी की संरचना सुधारने के लिए गोबर की खाद मिलाएं।",
-    pest: "कीट समस्या के लिए: हर 15 दिन में नीम तेल का छिड़काव (5ml/L पानी) करें। गंभीर संक्रमण के लिए अपने स्थानीय कृषि विज्ञान केंद्र से संपर्क करें।",
-  },
-  kn: {
-    default: "ನಾನು ನಿಮ್ಮ ಕೃಷಿ ಸಹಾಯಕ! ಬೆಳೆ ಸಲಹೆ, ಮಣ್ಣಿನ ಆರೋಗ್ಯ, ಕೀಟ ನಿಯಂತ್ರಣ, ಹವಾಮಾನ ಯೋಜನೆ ಮತ್ತು ಸರ್ಕಾರಿ ಯೋಜನೆಗಳಲ್ಲಿ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ. ನೀವು ಏನು ತಿಳಿಯಲು ಬಯಸುತ್ತೀರಿ?",
-    crop: "ಪ್ರಸ್ತುತ ಋತುವಿಗೆ ರಾಗಿ ಅಥವಾ ಜೋಳದಂತಹ ಬರ-ನಿರೋಧಕ ತಳಿಗಳನ್ನು ಬೆಳೆಯಿರಿ. ಸಸ್ಯಗಳ ನಡುವೆ 30cm ಅಂತರ ಇರಿಸಿ.",
-    soil: "ಮಣ್ಣಿನ ಆರೋಗ್ಯ ಕಾರ್ಡ್ ಪರೀಕ್ಷೆ ಮಾಡಿಸಿ. pH 6.0 ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದ್ದರೆ ಸುಣ್ಣ ಹಾಕಿ. ಮಣ್ಣಿನ ರಚನೆ ಸುಧಾರಿಸಲು ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ ಸೇರಿಸಿ.",
-    pest: "ಕೀಟ ಸಮಸ್ಯೆಗೆ: ಪ್ರತಿ 15 ದಿನಕ್ಕೆ ಬೇವಿನ ಎಣ್ಣೆ ಸಿಂಪಡಿಸಿ (5ml/L ನೀರು). ತೀವ್ರ ಸಮಸ್ಯೆಗೆ ನಿಮ್ಮ ಸ್ಥಳೀಯ ಕೃಷಿ ವಿಜ್ಞಾನ ಕೇಂದ್ರವನ್ನು ಸಂಪರ್ಕಿಸಿ.",
-  },
-};
+const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
 
 const HelplineTab = () => {
   const { t, language } = useLanguage();
-  const [messages, setMessages] = useState<Message[]>([
-    { id: "1", role: "assistant", content: sampleResponses[language]?.default || sampleResponses.en.default },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -43,32 +24,89 @@ const HelplineTab = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const getResponse = (msg: string): string => {
-    const lower = msg.toLowerCase();
-    const lang = language as keyof typeof sampleResponses;
-    const responses = sampleResponses[lang] || sampleResponses.en;
+  const streamChat = async (allMessages: { role: string; content: string }[]) => {
+    const resp = await fetch(CHAT_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+      },
+      body: JSON.stringify({ messages: allMessages, language }),
+    });
 
-    if (lower.includes("crop") || lower.includes("फसल") || lower.includes("ಬೆಳೆ") || lower.includes("grow") || lower.includes("plant"))
-      return responses.crop;
-    if (lower.includes("soil") || lower.includes("मिट्टी") || lower.includes("ಮಣ್ಣು"))
-      return responses.soil;
-    if (lower.includes("pest") || lower.includes("कीट") || lower.includes("ಕೀಟ") || lower.includes("bug") || lower.includes("disease"))
-      return responses.pest;
-    return responses.default;
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.error || `Error ${resp.status}`);
+    }
+
+    if (!resp.body) throw new Error("No response body");
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let textBuffer = "";
+    let assistantSoFar = "";
+    let streamDone = false;
+
+    while (!streamDone) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      textBuffer += decoder.decode(value, { stream: true });
+
+      let newlineIndex: number;
+      while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
+        let line = textBuffer.slice(0, newlineIndex);
+        textBuffer = textBuffer.slice(newlineIndex + 1);
+
+        if (line.endsWith("\r")) line = line.slice(0, -1);
+        if (line.startsWith(":") || line.trim() === "") continue;
+        if (!line.startsWith("data: ")) continue;
+
+        const jsonStr = line.slice(6).trim();
+        if (jsonStr === "[DONE]") { streamDone = true; break; }
+
+        try {
+          const parsed = JSON.parse(jsonStr);
+          const content = parsed.choices?.[0]?.delta?.content;
+          if (content) {
+            assistantSoFar += content;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.role === "assistant") {
+                return prev.map((m, i) => i === prev.length - 1 ? { ...m, content: assistantSoFar } : m);
+              }
+              return [...prev, { id: Date.now().toString(), role: "assistant", content: assistantSoFar }];
+            });
+          }
+        } catch {
+          textBuffer = line + "\n" + textBuffer;
+          break;
+        }
+      }
+    }
   };
 
-  const sendMessage = (text?: string) => {
+  const sendMessage = async (text?: string) => {
     const msg = text || input.trim();
-    if (!msg) return;
+    if (!msg || isLoading) return;
 
     const userMsg: Message = { id: Date.now().toString(), role: "user", content: msg };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setIsLoading(true);
 
-    setTimeout(() => {
-      const botMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: getResponse(msg) };
-      setMessages((prev) => [...prev, botMsg]);
-    }, 1000);
+    const allMsgs = [...messages, userMsg].map(({ role, content }) => ({ role, content }));
+
+    try {
+      await streamChat(allMsgs);
+    } catch (e: any) {
+      console.error("Chat error:", e);
+      setMessages((prev) => [
+        ...prev,
+        { id: (Date.now() + 1).toString(), role: "assistant", content: `⚠️ ${e.message || "Something went wrong. Please try again."}` },
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const toggleVoice = () => {
@@ -106,6 +144,14 @@ const HelplineTab = () => {
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 space-y-3">
+        {messages.length === 0 && (
+          <div className="text-center py-10 text-muted-foreground">
+            <Bot className="w-12 h-12 mx-auto mb-3 text-primary/40" />
+            <p className="font-semibold">{t("appName")}</p>
+            <p className="text-sm mt-1">{t("helplineDescription")}</p>
+          </div>
+        )}
+
         {messages.map((msg) => (
           <div key={msg.id} className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
             {msg.role === "assistant" && (
@@ -120,7 +166,13 @@ const HelplineTab = () => {
                   : "bg-card border border-border text-foreground rounded-bl-md"
               }`}
             >
-              {msg.content}
+              {msg.role === "assistant" ? (
+                <div className="prose prose-sm max-w-none [&_strong]:text-foreground [&_li]:text-foreground [&_p]:text-foreground [&_p]:my-1">
+                  <ReactMarkdown>{msg.content}</ReactMarkdown>
+                </div>
+              ) : (
+                msg.content
+              )}
             </div>
             {msg.role === "user" && (
               <div className="w-8 h-8 rounded-full bg-secondary/20 flex items-center justify-center flex-shrink-0 mt-1">
@@ -129,6 +181,18 @@ const HelplineTab = () => {
             )}
           </div>
         ))}
+
+        {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
+          <div className="flex gap-2 justify-start">
+            <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <Bot className="w-4 h-4 text-primary" />
+            </div>
+            <div className="bg-card border border-border rounded-2xl rounded-bl-md px-4 py-3">
+              <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            </div>
+          </div>
+        )}
+
         <div ref={messagesEndRef} />
       </div>
 
@@ -151,7 +215,8 @@ const HelplineTab = () => {
           />
           <button
             onClick={() => sendMessage()}
-            className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all"
+            disabled={isLoading}
+            className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50"
           >
             <Send className="w-5 h-5" />
           </button>

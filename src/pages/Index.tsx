@@ -7,6 +7,7 @@ import CropScanTab from "@/components/CropScanTab";
 import VoiceTab from "@/components/VoiceTab";
 import SchemesTab from "@/components/SchemesTab";
 import HelplineTab from "@/components/HelplineTab";
+import MandiPriceTracker from "@/components/MandiPriceTracker";
 
 const Index = () => {
   const { isLanguageSelected } = useLanguage();
@@ -23,6 +24,7 @@ const Index = () => {
       case "voice": return <VoiceTab />;
       case "schemes": return <SchemesTab />;
       case "helpline": return <HelplineTab />;
+      case "prices": return <MandiPriceTracker />;
       default: return <HomeTab onTabChange={setActiveTab} />;
     }
   };

@@ -42,7 +42,6 @@ export const translations: Record<Language, Record<string, string>> = {
     diseaseDetection: "Disease Detection",
     pestControl: "Pest Control",
     back: "Back",
-    // Scheme eligibility
     eligibilityFilter: "Check Your Eligibility",
     age: "Age",
     annualIncome: "Annual Income (₹)",
@@ -56,14 +55,19 @@ export const translations: Record<Language, Record<string, string>> = {
     noSchemesFound: "No schemes found based on your details",
     showAll: "Show All Schemes",
     resetFilter: "Reset Filter",
-    // Smart alerts
     smartAlerts: "Smart Alerts",
     weatherAlert: "Weather Alert",
     cropRiskAlert: "Crop Risk Alert",
     schemeAlert: "Scheme Alert",
-    // TTS
     speakResponse: "Listen",
     stopSpeaking: "Stop",
+    mandiPrices: "Mandi Prices",
+    mandiDescription: "Real-time crop prices from your nearest APMC mandi",
+    minPrice: "Min",
+    maxPrice: "Max",
+    refresh: "Refresh",
+    lastUpdated: "Last updated",
+    prices: "Prices",
   },
   hi: {
     appName: "रैथा मित्र",
@@ -125,6 +129,13 @@ export const translations: Record<Language, Record<string, string>> = {
     schemeAlert: "योजना चेतावनी",
     speakResponse: "सुनें",
     stopSpeaking: "बंद करें",
+    mandiPrices: "मंडी भाव",
+    mandiDescription: "आपकी निकटतम APMC मंडी से वास्तविक समय फसल मूल्य",
+    minPrice: "न्यूनतम",
+    maxPrice: "अधिकतम",
+    refresh: "रिफ्रेश",
+    lastUpdated: "अंतिम अपडेट",
+    prices: "मूल्य",
   },
   kn: {
     appName: "ರೈತ ಮಿತ್ರ",
@@ -186,6 +197,13 @@ export const translations: Record<Language, Record<string, string>> = {
     schemeAlert: "ಯೋಜನೆ ಎಚ್ಚರಿಕೆ",
     speakResponse: "ಕೇಳಿ",
     stopSpeaking: "ನಿಲ್ಲಿಸಿ",
+    mandiPrices: "ಮಂಡಿ ಬೆಲೆಗಳು",
+    mandiDescription: "ನಿಮ್ಮ ಹತ್ತಿರದ APMC ಮಂಡಿಯಿಂದ ನೈಜ-ಸಮಯದ ಬೆಳೆ ಬೆಲೆಗಳು",
+    minPrice: "ಕನಿಷ್ಠ",
+    maxPrice: "ಗರಿಷ್ಠ",
+    refresh: "ರಿಫ್ರೆಶ್",
+    lastUpdated: "ಕೊನೆಯ ನವೀಕರಣ",
+    prices: "ಬೆಲೆಗಳು",
   },
 };
 

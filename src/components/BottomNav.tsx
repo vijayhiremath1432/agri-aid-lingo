@@ -1,5 +1,5 @@
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Home, ScanLine, Mic, Landmark, HeadphonesIcon } from "lucide-react";
+import { Home, ScanLine, Mic, Landmark, HeadphonesIcon, BarChart3 } from "lucide-react";
 
 interface BottomNavProps {
   activeTab: string;
@@ -12,7 +12,7 @@ const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
   const tabs = [
     { id: "home", label: t("home"), icon: Home },
     { id: "scan", label: t("cropScan"), icon: ScanLine },
-    { id: "voice", label: t("voiceAssistant"), icon: Mic },
+    { id: "prices", label: t("prices"), icon: BarChart3 },
     { id: "schemes", label: t("govSchemes"), icon: Landmark },
     { id: "helpline", label: t("helpline"), icon: HeadphonesIcon },
   ];

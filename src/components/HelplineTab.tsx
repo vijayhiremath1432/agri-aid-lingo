@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Send, Mic, MicOff, Bot, User, Loader2 } from "lucide-react";
+import { Send, Mic, MicOff, Bot, User, Loader2, Volume2, VolumeX } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
 interface Message {
@@ -17,12 +17,33 @@ const HelplineTab = () => {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+
+  const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  const speakText = useCallback((text: string, msgId: string) => {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const cleaned = text.replace(/[#*_`]/g, "").replace(/\n+/g, ". ");
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = langMap[language] || "en-IN";
+    utterance.rate = 0.9;
+    utterance.onend = () => setSpeakingId(null);
+    utterance.onerror = () => setSpeakingId(null);
+    setSpeakingId(msgId);
+    synth.speak(utterance);
+  }, [language]);
+
+  const stopSpeaking = () => {
+    window.speechSynthesis.cancel();
+    setSpeakingId(null);
+  };
 
   const streamChat = async (allMessages: { role: string; content: string }[]) => {
     const resp = await fetch(CHAT_URL, {
@@ -38,7 +59,6 @@ const HelplineTab = () => {
       const errData = await resp.json().catch(() => ({}));
       throw new Error(errData.error || `Error ${resp.status}`);
     }
-
     if (!resp.body) throw new Error("No response body");
 
     const reader = resp.body.getReader();
@@ -46,6 +66,7 @@ const HelplineTab = () => {
     let textBuffer = "";
     let assistantSoFar = "";
     let streamDone = false;
+    const msgId = (Date.now() + 1).toString();
 
     while (!streamDone) {
       const { done, value } = await reader.read();
@@ -56,14 +77,11 @@ const HelplineTab = () => {
       while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
         let line = textBuffer.slice(0, newlineIndex);
         textBuffer = textBuffer.slice(newlineIndex + 1);
-
         if (line.endsWith("\r")) line = line.slice(0, -1);
         if (line.startsWith(":") || line.trim() === "") continue;
         if (!line.startsWith("data: ")) continue;
-
         const jsonStr = line.slice(6).trim();
         if (jsonStr === "[DONE]") { streamDone = true; break; }
-
         try {
           const parsed = JSON.parse(jsonStr);
           const content = parsed.choices?.[0]?.delta?.content;
@@ -71,10 +89,10 @@ const HelplineTab = () => {
             assistantSoFar += content;
             setMessages((prev) => {
               const last = prev[prev.length - 1];
-              if (last?.role === "assistant") {
-                return prev.map((m, i) => i === prev.length - 1 ? { ...m, content: assistantSoFar } : m);
+              if (last?.role === "assistant" && last.id === msgId) {
+                return prev.map((m) => m.id === msgId ? { ...m, content: assistantSoFar } : m);
               }
-              return [...prev, { id: Date.now().toString(), role: "assistant", content: assistantSoFar }];
+              return [...prev, { id: msgId, role: "assistant", content: assistantSoFar }];
             });
           }
         } catch {
@@ -82,6 +100,11 @@ const HelplineTab = () => {
           break;
         }
       }
+    }
+
+    // Auto-speak the response
+    if (assistantSoFar) {
+      speakText(assistantSoFar, msgId);
     }
   };
 
@@ -102,7 +125,7 @@ const HelplineTab = () => {
       console.error("Chat error:", e);
       setMessages((prev) => [
         ...prev,
-        { id: (Date.now() + 1).toString(), role: "assistant", content: `⚠️ ${e.message || "Something went wrong. Please try again."}` },
+        { id: (Date.now() + 1).toString(), role: "assistant", content: `⚠️ ${e.message || "Something went wrong."}` },
       ]);
     } finally {
       setIsLoading(false);
@@ -119,7 +142,7 @@ const HelplineTab = () => {
       return;
     }
 
-    const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
+    stopSpeaking();
     const recognition = new SpeechRecognition();
     recognition.lang = langMap[language] || "en-IN";
     recognition.continuous = false;
@@ -159,16 +182,25 @@ const HelplineTab = () => {
                 <Bot className="w-4 h-4 text-primary" />
               </div>
             )}
-            <div
-              className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${
-                msg.role === "user"
-                  ? "bg-primary text-primary-foreground rounded-br-md"
-                  : "bg-card border border-border text-foreground rounded-bl-md"
-              }`}
-            >
+            <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${
+              msg.role === "user"
+                ? "bg-primary text-primary-foreground rounded-br-md"
+                : "bg-card border border-border text-foreground rounded-bl-md"
+            }`}>
               {msg.role === "assistant" ? (
-                <div className="prose prose-sm max-w-none [&_strong]:text-foreground [&_li]:text-foreground [&_p]:text-foreground [&_p]:my-1">
-                  <ReactMarkdown>{msg.content}</ReactMarkdown>
+                <div>
+                  <div className="prose prose-sm max-w-none [&_strong]:text-foreground [&_li]:text-foreground [&_p]:text-foreground [&_p]:my-1">
+                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                  </div>
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      onClick={() => speakingId === msg.id ? stopSpeaking() : speakText(msg.content, msg.id)}
+                      className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+                    >
+                      {speakingId === msg.id ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      {speakingId === msg.id ? t("stopSpeaking") : t("speakResponse")}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 msg.content

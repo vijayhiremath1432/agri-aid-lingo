@@ -1,5 +1,6 @@
 import { useLanguage } from "@/contexts/LanguageContext";
 import WeatherWidget from "./WeatherWidget";
+import SmartAlerts from "./SmartAlerts";
 import { ScanLine, Mic, Landmark, HeadphonesIcon } from "lucide-react";
 import heroImg from "@/assets/hero-farm.jpg";
 import iconCropScan from "@/assets/icon-crop-scan.png";
@@ -34,6 +35,9 @@ const HomeTab = ({ onTabChange }: HomeTabProps) => {
       </div>
 
       <div className="px-4 mt-6 space-y-6">
+        {/* Smart Alerts */}
+        <SmartAlerts />
+
         {/* Weather */}
         <div>
           <h2 className="text-lg font-heading font-bold text-foreground mb-3">☀️ {t("todayWeather")}</h2>

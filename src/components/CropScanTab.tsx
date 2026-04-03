@@ -1,7 +1,7 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
-import { Camera, Upload, Loader2, Leaf } from "lucide-react";
+import { Camera, Upload, Loader2, Leaf, X, SwitchCamera } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
 const CropScanTab = () => {
@@ -10,35 +10,104 @@ const CropScanTab = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showCamera, setShowCamera] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setShowCamera(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const startCamera = async () => {
+    try {
+      // Try rear camera first, fall back to any camera
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
+      streamRef.current = stream;
+      setShowCamera(true);
+
+      // Wait for video element to mount
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play();
+        }
+      });
+    } catch (err) {
+      console.error("Camera error:", err);
+      setError(
+        language === "kn"
+          ? "ಕ್ಯಾಮೆರಾ ಪ್ರವೇಶ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ."
+          : language === "hi"
+          ? "कैमरा एक्सेस अस्वीकृत। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।"
+          : "Camera access denied. Please allow camera permission in browser settings."
+      );
+    }
+  };
+
+  const capturePhoto = () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    const base64 = canvas.toDataURL("image/jpeg", 0.85);
+
+    stopCamera();
+    setImage(base64);
+    analyzeImage(base64);
+  };
+
+  const analyzeImage = async (base64: string) => {
+    setResult(null);
+    setError(null);
+    setAnalyzing(true);
+
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke("crop-analyze", {
+        body: { imageBase64: base64, language },
+      });
+
+      if (fnError) throw fnError;
+      if (data?.error) throw new Error(data.error);
+      setResult(data.analysis);
+    } catch (err: any) {
+      console.error("Analysis error:", err);
+      setError(err.message || "Failed to analyze image. Please try again.");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       const base64 = reader.result as string;
       setImage(base64);
-      setResult(null);
-      setError(null);
-      setAnalyzing(true);
-
-      try {
-        const { data, error: fnError } = await supabase.functions.invoke("crop-analyze", {
-          body: { imageBase64: base64, language },
-        });
-
-        if (fnError) throw fnError;
-        if (data?.error) throw new Error(data.error);
-
-        setResult(data.analysis);
-      } catch (err: any) {
-        console.error("Analysis error:", err);
-        setError(err.message || "Failed to analyze image. Please try again.");
-      } finally {
-        setAnalyzing(false);
-      }
+      analyzeImage(base64);
     };
     reader.readAsDataURL(file);
   };
@@ -48,7 +117,40 @@ const CropScanTab = () => {
       <h1 className="text-2xl font-heading font-bold text-foreground mb-2">🔍 {t("cropScan")}</h1>
       <p className="text-muted-foreground mb-6">{t("uploadDescription")}</p>
 
-      {!image ? (
+      {/* Hidden elements */}
+      <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+      <canvas ref={canvasRef} className="hidden" />
+
+      {/* Live Camera View */}
+      {showCamera && (
+        <div className="space-y-4">
+          <div className="relative rounded-2xl overflow-hidden border border-border bg-black">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-72 object-cover"
+            />
+            <button
+              onClick={stopCamera}
+              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <button
+            onClick={capturePhoto}
+            className="w-full bg-primary text-primary-foreground py-4 rounded-xl font-bold flex items-center justify-center gap-3 active:scale-[0.98] transition-transform"
+          >
+            <Camera className="w-5 h-5" />
+            {language === "kn" ? "ಫೋಟೋ ಕ್ಲಿಕ್ ಮಾಡಿ" : language === "hi" ? "फोटो क्लिक करें" : "Capture Photo"}
+          </button>
+        </div>
+      )}
+
+      {/* Upload / Camera Buttons */}
+      {!image && !showCamera && (
         <div className="space-y-4">
           <button
             onClick={() => fileRef.current?.click()}
@@ -62,23 +164,23 @@ const CropScanTab = () => {
           </button>
 
           <button
-            onClick={() => {
-              const input = fileRef.current;
-              if (input) {
-                input.setAttribute("capture", "environment");
-                input.click();
-                input.removeAttribute("capture");
-              }
-            }}
+            onClick={startCamera}
             className="w-full bg-primary text-primary-foreground py-4 rounded-xl font-bold flex items-center justify-center gap-3 active:scale-[0.98] transition-transform"
           >
             <Camera className="w-5 h-5" />
             {t("takePhoto")}
           </button>
 
-          <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+          {error && (
+            <div className="bg-destructive/10 rounded-2xl p-5 border border-destructive/20">
+              <p className="text-destructive font-semibold text-sm">{error}</p>
+            </div>
+          )}
         </div>
-      ) : (
+      )}
+
+      {/* Analysis Result */}
+      {image && !showCamera && (
         <div className="space-y-4">
           <div className="rounded-2xl overflow-hidden border border-border">
             <img src={image} alt="Uploaded crop" className="w-full h-64 object-cover" />

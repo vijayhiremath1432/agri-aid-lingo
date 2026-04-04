@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Send, Mic, MicOff, Bot, User, Loader2, Volume2, VolumeX } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 
 interface Message {
   id: string;
@@ -16,12 +17,24 @@ const HelplineTab = () => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<any>(null);
 
   const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
+
+  const { isRecording, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
+    recognitionLang: langMap[language] || "en-IN",
+    uiLanguage: language,
+    onFinalResult: (text) => {
+      void sendMessage(text);
+    },
+    onError: (message) => {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now().toString(), role: "assistant", content: `⚠️ ${message}` },
+      ]);
+    },
+  });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -133,30 +146,13 @@ const HelplineTab = () => {
   };
 
   const toggleVoice = () => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
-
     if (isRecording) {
-      recognitionRef.current?.stop();
-      setIsRecording(false);
+      stopRecognition();
       return;
     }
 
     stopSpeaking();
-    const recognition = new SpeechRecognition();
-    recognition.lang = langMap[language] || "en-IN";
-    recognition.continuous = false;
-
-    recognition.onresult = (event: any) => {
-      const text = event.results[0][0].transcript;
-      sendMessage(text);
-    };
-    recognition.onend = () => setIsRecording(false);
-    recognition.onerror = () => setIsRecording(false);
-
-    recognitionRef.current = recognition;
-    recognition.start();
-    setIsRecording(true);
+    startRecognition();
   };
 
   return (
@@ -253,6 +249,11 @@ const HelplineTab = () => {
             <Send className="w-5 h-5" />
           </button>
         </div>
+        {isRecording && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {transcript || t("listening")}
+          </p>
+        )}
       </div>
     </div>
   );

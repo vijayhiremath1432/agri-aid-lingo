@@ -1,21 +1,29 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Mic, MicOff, Volume2, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
 
 const VoiceTab = () => {
   const { t, language } = useLanguage();
-  const [isRecording, setIsRecording] = useState(false);
-  const [transcript, setTranscript] = useState("");
   const [response, setResponse] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const recognitionRef = useRef<any>(null);
-  const transcriptRef = useRef("");
 
   const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
+
+  const { isRecording, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
+    recognitionLang: langMap[language] || "en-IN",
+    uiLanguage: language,
+    onFinalResult: (text) => {
+      void getAIResponse(text);
+    },
+    onError: (message) => {
+      setResponse(`⚠️ ${message}`);
+    },
+  });
 
   const speakText = useCallback((text: string) => {
     const synth = window.speechSynthesis;
@@ -89,52 +97,14 @@ const VoiceTab = () => {
   };
 
   const startRecording = () => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setResponse("Speech recognition not supported in this browser. Please use Chrome.");
-      return;
-    }
-
     window.speechSynthesis.cancel();
     setIsSpeaking(false);
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = langMap[language] || "en-IN";
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    transcriptRef.current = "";
-
-    recognition.onresult = (event: any) => {
-      const text = Array.from(event.results)
-        .map((r: any) => r[0].transcript)
-        .join("");
-      transcriptRef.current = text;
-      setTranscript(text);
-    };
-
-    recognition.onend = () => {
-      setIsRecording(false);
-      const finalText = transcriptRef.current;
-      if (finalText.trim()) {
-        getAIResponse(finalText);
-      }
-    };
-
-    recognition.onerror = (e: any) => {
-      console.error("Speech recognition error:", e.error);
-      setIsRecording(false);
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
-    setIsRecording(true);
-    setTranscript("");
     setResponse("");
+    startRecognition();
   };
 
   const stopRecording = () => {
-    recognitionRef.current?.stop();
-    setIsRecording(false);
+    stopRecognition();
   };
 
   const stopSpeaking = () => {

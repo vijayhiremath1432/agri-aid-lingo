@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Poppins:wght@400;500;600;700&display=swap');
+
+@layer base {
+  :root {
+    --background: 36 50% 97%;
+    --foreground: 150 30% 12%;
+
+    --card: 36 40% 95%;
+    --card-foreground: 150 30% 12%;
+
+    --popover: 36 50% 97%;
+    --popover-foreground: 150 30% 12%;
+
+    --primary: 153 45% 30%;
+    --primary-foreground: 36 50% 97%;
+
+    --secondary: 40 55% 55%;
+    --secondary-foreground: 36 50% 97%;
+
+    --muted: 36 20% 90%;
+    --muted-foreground: 150 10% 45%;
+
+    --accent: 16 55% 53%;
+    --accent-foreground: 36 50% 97%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 36 20% 85%;
+    --input: 36 20% 85%;
+    --ring: 153 45% 30%;
+
+    --radius: 0.75rem;
+
+    --sidebar-background: 150 20% 15%;
+    --sidebar-foreground: 36 50% 97%;
+    --sidebar-primary: 40 55% 55%;
+    --sidebar-primary-foreground: 36 50% 97%;
+    --sidebar-accent: 150 20% 22%;
+    --sidebar-accent-foreground: 36 50% 97%;
+    --sidebar-border: 150 15% 25%;
+    --sidebar-ring: 40 55% 55%;
+
+    /* Custom tokens */
+    --success: 142 55% 40%;
+    --success-foreground: 36 50% 97%;
+    --warning: 40 90% 50%;
+    --warning-foreground: 150 30% 12%;
+    --hero-gradient: linear-gradient(135deg, hsl(153 45% 30%), hsl(153 45% 20%));
+    --card-shadow: 0 4px 20px -4px hsl(150 30% 12% / 0.08);
+    --card-hover-shadow: 0 8px 30px -4px hsl(150 30% 12% / 0.15);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading font-bold;
+  }
+}
+
+@layer utilities {
+  .animate-pulse-slow {
+    animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  .animate-float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  .animate-recording {
+    animation: recording 1.5s ease-in-out infinite;
+  }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes recording {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.15); opacity: 0.8; }
+}

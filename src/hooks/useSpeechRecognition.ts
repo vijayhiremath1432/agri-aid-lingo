@@ -91,6 +91,7 @@ export const useSpeechRecognition = ({
   const latestTranscriptRef = useRef("");
   const finalTranscriptRef = useRef("");
   const hadErrorRef = useRef(false);
+  const networkRetryRef = useRef(0);
 
   // Supported if either native SpeechRecognition or getUserMedia is present
   const isSupported = useMemo(() => {
@@ -164,43 +165,24 @@ export const useSpeechRecognition = ({
   }, [clearAutoStopTimer, onError, resetTranscript, uiLanguage]);
 
   // Starts native browser Web Speech API (for Chrome, Edge, and mobile browsers)
-  const startWebSpeech = useCallback(async () => {
+  const startWebSpeech = useCallback(async (forcedLang?: string) => {
     const SpeechRecognition = getSpeechRecognitionConstructor();
     if (!SpeechRecognition) {
       onError?.(getLocalizedMessage(uiLanguage, "unsupported"));
       return;
     }
 
-    // Proactively verify/request microphone access so browsers don't immediately throw 'not-allowed'
-    if (typeof navigator !== "undefined" && navigator?.mediaDevices?.getUserMedia) {
+    // Check if microphone permission is explicitly blocked
+    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
       try {
-        if (navigator.permissions?.query) {
-          const perm = await navigator.permissions.query({ name: "microphone" as PermissionName }).catch(() => null);
-          if (perm?.state === "denied") {
-            setIsRecording(false);
-            setIsProcessing(false);
-            onError?.(getLocalizedMessage(uiLanguage, "permission"));
-            return;
-          }
-          if (perm?.state === "prompt") {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            stream.getTracks().forEach((track) => track.stop());
-          }
-        }
-      } catch (err: any) {
-        const errName = err?.name || "";
-        if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        const perm = await navigator.permissions.query({ name: "microphone" as PermissionName }).catch(() => null);
+        if (perm?.state === "denied") {
           setIsRecording(false);
           setIsProcessing(false);
           onError?.(getLocalizedMessage(uiLanguage, "permission"));
           return;
-        } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
-          setIsRecording(false);
-          setIsProcessing(false);
-          onError?.(getLocalizedMessage(uiLanguage, "noMic"));
-          return;
         }
-      }
+      } catch {}
     }
 
     modeRef.current = "webspeech";
@@ -215,8 +197,9 @@ export const useSpeechRecognition = ({
     hadErrorRef.current = false;
     resetTranscript();
 
+    const targetLang = forcedLang || recognitionLang;
     const recognition = new SpeechRecognition();
-    recognition.lang = recognitionLang;
+    recognition.lang = targetLang;
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
@@ -256,12 +239,34 @@ export const useSpeechRecognition = ({
     };
 
     recognition.onerror = (event: any) => {
+      const errorKey = event?.error;
+
+      // When browser's speech recognition cloud service experiences a transient network drop or dialect failure,
+      // cleanly retry once (with fallback to navigator.language or en-US if English dialect failed)
+      if (errorKey === "network" && networkRetryRef.current < 1) {
+        networkRetryRef.current += 1;
+        detachWebSpeechHandlers();
+        try {
+          recognitionRef.current?.abort?.();
+        } catch {}
+        recognitionRef.current = null;
+
+        let fallbackLang = targetLang;
+        if (targetLang.toLowerCase().startsWith("en") && targetLang !== "en-US") {
+          fallbackLang = (typeof navigator !== "undefined" && navigator?.language) || "en-US";
+        }
+
+        setTimeout(() => {
+          void startWebSpeech(fallbackLang);
+        }, 400);
+        return;
+      }
+
       hadErrorRef.current = true;
       setIsRecording(false);
       detachWebSpeechHandlers();
       recognitionRef.current = null;
 
-      const errorKey = event?.error;
       if (errorKey === "no-speech") {
         onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
         return;
@@ -382,6 +387,8 @@ export const useSpeechRecognition = ({
     try {
       stopTextToSpeech();
     } catch {}
+
+    networkRetryRef.current = 0;
 
     // 1. On native mobile apps (Capacitor on Android/iOS), use the audio recorder session
     if (Capacitor.isNativePlatform()) {

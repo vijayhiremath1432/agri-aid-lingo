@@ -1,7 +1,6 @@
 {
-  "java.configuration.updateBuildConfiguration": "automatic",
+  "java.import.gradle.enabled": false,
+  "java.configuration.updateBuildConfiguration": "disabled",
   "java.errors.incompleteClasspath.severity": "ignore",
-  "java.project.sourcePaths": [
-    "android/app/src/main/java"
-  ]
+  "gradle.autoDetect": "off"
 }

@@ -70,4 +70,25 @@ describe("Voice and Permissions Testing", () => {
     expect(translations.hi.voiceErrorAlternative).toContain("प्रश्न टाइप कर सकते हैं");
     expect(translations.kn.voiceErrorAlternative).toContain("ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಬಹುದು");
   });
+
+  it("ensures Web browsers (non-Apple) support Web Speech API for Kannada, Hindi and English", () => {
+    // Standard desktop or Android Web browser
+    const origPlatform = navigator.platform;
+    const origUA = navigator.userAgent;
+
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      configurable: true,
+    });
+    Object.defineProperty(navigator, "platform", { value: "Win32", configurable: true });
+
+    expect(isApplePlatform()).toBe(false);
+    expect(isLanguageSupportedByWebSpeech("kn-IN", "kn")).toBe(true);
+    expect(isLanguageSupportedByWebSpeech("hi-IN", "hi")).toBe(true);
+    expect(isLanguageSupportedByWebSpeech("en-IN", "en")).toBe(true);
+
+    // Reset
+    Object.defineProperty(navigator, "userAgent", { value: origUA, configurable: true });
+    Object.defineProperty(navigator, "platform", { value: origPlatform, configurable: true });
+  });
 });

@@ -4,6 +4,7 @@ import { Send, Mic, MicOff, Bot, User, Loader2, Volume2, VolumeX } from "lucide-
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 
 interface Message {
   id: string;
@@ -11,7 +12,7 @@ interface Message {
   content: string;
 }
 
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
+const CHAT_URL = `${SUPABASE_URL}/functions/v1/farmer-chat`;
 
 const HelplineTab = () => {
   const { t, language } = useLanguage();
@@ -72,7 +73,7 @@ const HelplineTab = () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
       },
       body: JSON.stringify({ messages: allMessages, language }),
     });

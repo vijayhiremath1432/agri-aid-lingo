@@ -39,6 +39,20 @@ const langCodeMap: Record<TTSLanguage, { speechLang: string; gLang: string; nati
   kn: { speechLang: "kn-IN", gLang: "kn", nativeLang: "kn" },
 };
 
+// Pre-warm browser SpeechSynthesis voices on startup
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  try {
+    window.speechSynthesis.getVoices();
+    if (window.speechSynthesis.onvoiceschanged !== undefined) {
+      window.speechSynthesis.onvoiceschanged = () => {
+        try {
+          window.speechSynthesis.getVoices();
+        } catch {}
+      };
+    }
+  } catch {}
+}
+
 /**
  * Strips markdown, emojis, asterisks, URLs, and formatting for clean natural speech.
  */
@@ -329,6 +343,9 @@ const playViaSpeechSynthesis = (
       };
 
       utterance.onerror = (event) => {
+        if (event.error === "canceled" || event.error === "interrupted") {
+          return;
+        }
         console.warn("SpeechSynthesis utterance error:", event);
         globalUtterance = null;
         if (currentOnEndCallback) {
@@ -352,16 +369,19 @@ const playViaSpeechSynthesis = (
     }
   };
 
-  speakNextChunk();
+  // Start speaking after tiny delay so previous cancellations settle
+  setTimeout(() => {
+    speakNextChunk();
+  }, 20);
   return true;
 };
 
 /**
  * Main public entry point to play text-to-speech.
  * Multi-layer fallback ladder:
- * 1. Native Android TTS Plugin (using Google Speech Services engine with chunk queueing)
- * 2. High-fidelity Google Translate TTS audio stream with no-referrer
- * 3. Android-patched Web Speech Synthesis
+ * 1. Native Android TTS Plugin on Capacitor native mobile (Google Speech Services engine)
+ * 2. Standard Web SpeechSynthesis on Web browsers (Chrome, Edge, Safari, Firefox)
+ * 3. Fallback audio stream where supported
  */
 export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: SpeakOptions): void => {
   const cleaned = cleanTextForSpeech(text);
@@ -377,7 +397,7 @@ export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: Sp
     return;
   }
 
-  // 1. Try Native Android TTS first if running on Android/iOS
+  // 1. Try Native Android TTS first if running on native mobile app (Capacitor)
   if (Capacitor.isNativePlatform()) {
     initNativeListeners();
     currentOnStartCallback = onStart || null;
@@ -400,13 +420,21 @@ export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: Sp
     return;
   }
 
-  fallbackToAudioStreamOrWeb();
+  // 2. On Web browsers, use Web SpeechSynthesis as the primary, standards-compliant engine
+  const synthOk = playViaSpeechSynthesis(chunks, config.speechLang, onStart, onEnd, (synthErr) => {
+    console.warn("SpeechSynthesis error on web:", synthErr);
+    onError?.(synthErr);
+  });
+
+  if (!synthOk) {
+    fallbackToAudioStreamOrWeb();
+  }
 
   function fallbackToAudioStreamOrWeb() {
     const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
 
-    // 2. High-fidelity audio stream (online)
-    if (isOnline) {
+    // High-fidelity audio stream fallback (only on native platforms where Google Translate is not CORS-blocked)
+    if (isOnline && Capacitor.isNativePlatform()) {
       try {
         const streamOk = playViaAudioStream(
           chunks,
@@ -427,7 +455,6 @@ export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: Sp
       }
     }
 
-    // 3. Web Speech API (offline or stream error)
     const synthOk = playViaSpeechSynthesis(chunks, config.speechLang, onStart, onEnd, onError);
     if (!synthOk) {
       onError?.(new Error("Text-to-speech not supported on this device"));

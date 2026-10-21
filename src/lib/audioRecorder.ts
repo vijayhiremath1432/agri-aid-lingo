@@ -41,12 +41,13 @@ export const isAndroidPlatform = (): boolean => {
 
 /**
  * Checks if the platform's native Web Speech API supports the given language.
- * Native mobile platforms (Capacitor on Android and iOS) do not support the browser Web Speech API.
+ * Native mobile Capacitor WebViews lack SpeechRecognition services.
  * Apple's Dictation engine (SFSpeechRecognizer) does NOT support Kannada ('kn' / 'kn-IN').
+ * Google Chrome on Android & Desktop supports Kannada, Hindi, and English natively.
  */
 export const isLanguageSupportedByWebSpeech = (lang: string, uiLang?: SupportedLanguage): boolean => {
-  // Native mobile WebViews lack Google/Apple Web Speech API speech services
-  if (Capacitor.isNativePlatform() || isAndroidPlatform()) {
+  // Only native mobile Capacitor WebViews lack Web Speech API speech services
+  if (Capacitor.isNativePlatform()) {
     return false;
   }
   const isKannada = lang.toLowerCase().startsWith("kn") || uiLang === "kn";
@@ -358,7 +359,12 @@ export const transcribeAudioWithAI = async (
   audioDataUrl: string,
   language: SupportedLanguage = "kn"
 ): Promise<string> => {
-  const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
+  const supabaseUrl =
+    import.meta.env.VITE_SUPABASE_URL || "https://nrnmuipwkjutnjrwmuso.supabase.co";
+  const supabaseKey =
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ybm11aXB3a2p1dG5qcndtdXNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUxNDQxMzMsImV4cCI6MjA5MDcyMDEzM30.e02Zv0CY-YCgXujducCIe7d4ovAj0t34g41RLXRCCBg";
+  const CHAT_URL = `${supabaseUrl}/functions/v1/farmer-chat`;
 
   const promptMap: Record<SupportedLanguage, string> = {
     kn: "Transcribe the spoken speech in this audio exactly into Kannada text. Output ONLY the transcribed Kannada text, nothing else. Do not add any greeting, explanation or punctuation. Just the exact words spoken:",
@@ -370,7 +376,7 @@ export const transcribeAudioWithAI = async (
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+      Authorization: `Bearer ${supabaseKey}`,
     },
     body: JSON.stringify({
       messages: [

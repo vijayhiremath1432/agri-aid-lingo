@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import {
   AudioRecorderSession,
-  isAndroidPlatform,
   isApplePlatform,
   isLanguageSupportedByWebSpeech,
   transcribeAudioWithAI,
@@ -163,19 +163,52 @@ export const useSpeechRecognition = ({
     }
   }, [clearAutoStopTimer, onError, resetTranscript, uiLanguage]);
 
-  // Starts native browser Web Speech API (for Chrome on Android/Desktop)
-  const startWebSpeech = useCallback(() => {
+  // Starts native browser Web Speech API (for Chrome, Edge, and mobile browsers)
+  const startWebSpeech = useCallback(async () => {
     const SpeechRecognition = getSpeechRecognitionConstructor();
     if (!SpeechRecognition) {
-      // Fallback to audio recorder if constructor is missing
-      void startAudioRecording();
+      onError?.(getLocalizedMessage(uiLanguage, "unsupported"));
       return;
+    }
+
+    // Proactively verify/request microphone access so browsers don't immediately throw 'not-allowed'
+    if (typeof navigator !== "undefined" && navigator?.mediaDevices?.getUserMedia) {
+      try {
+        if (navigator.permissions?.query) {
+          const perm = await navigator.permissions.query({ name: "microphone" as PermissionName }).catch(() => null);
+          if (perm?.state === "denied") {
+            setIsRecording(false);
+            setIsProcessing(false);
+            onError?.(getLocalizedMessage(uiLanguage, "permission"));
+            return;
+          }
+          if (perm?.state === "prompt") {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((track) => track.stop());
+          }
+        }
+      } catch (err: any) {
+        const errName = err?.name || "";
+        if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+          setIsRecording(false);
+          setIsProcessing(false);
+          onError?.(getLocalizedMessage(uiLanguage, "permission"));
+          return;
+        } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+          setIsRecording(false);
+          setIsProcessing(false);
+          onError?.(getLocalizedMessage(uiLanguage, "noMic"));
+          return;
+        }
+      }
     }
 
     modeRef.current = "webspeech";
     if (recognitionRef.current) {
       detachWebSpeechHandlers();
-      recognitionRef.current.abort?.();
+      try {
+        recognitionRef.current.abort?.();
+      } catch {}
       recognitionRef.current = null;
     }
 
@@ -217,7 +250,9 @@ export const useSpeechRecognition = ({
     };
 
     recognition.onspeechend = () => {
-      recognition.stop();
+      try {
+        recognition.stop();
+      } catch {}
     };
 
     recognition.onerror = (event: any) => {
@@ -227,16 +262,25 @@ export const useSpeechRecognition = ({
       recognitionRef.current = null;
 
       const errorKey = event?.error;
-      // If language is not supported or service denied or WebSpeech fails on this platform, seamlessly fallback to Audio Recorder
-      if (
-        errorKey === "language-not-supported" ||
-        errorKey === "service-not-allowed" ||
-        errorKey === "not-allowed" ||
-        errorKey === "network" ||
-        errorKey === "audio-capture"
-      ) {
-        console.warn(`Web Speech API encountered (${errorKey}), falling back to Audio Recording + AI Transcription.`);
-        void startAudioRecording();
+      if (errorKey === "no-speech") {
+        onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
+        return;
+      }
+      if (errorKey === "not-allowed" || errorKey === "service-not-allowed") {
+        onError?.(getLocalizedMessage(uiLanguage, "permission"));
+        return;
+      }
+      if (errorKey === "language-not-supported") {
+        const msg =
+          uiLanguage === "kn"
+            ? "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು Chrome ಬ್ರೌಸರ್ ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ."
+            : uiLanguage === "hi"
+            ? "इस ब्राउज़र में इस भाषा का वॉइस इनपुट उपलब्ध नहीं है। कृपया Chrome का उपयोग करें या नीचे टाइप करें।"
+            : "Voice recognition for this language is not supported in this browser. Please use Chrome or type below.";
+        onError?.(msg);
+        return;
+      }
+      if (errorKey === "aborted") {
         return;
       }
 
@@ -253,6 +297,8 @@ export const useSpeechRecognition = ({
       if (!hadErrorRef.current && finalText) {
         setTranscript(finalText);
         onFinalResult?.(finalText);
+      } else if (!hadErrorRef.current && !finalText) {
+        onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
       }
     };
 
@@ -261,12 +307,11 @@ export const useSpeechRecognition = ({
     try {
       recognition.start();
     } catch {
-      // If recognition.start() throws, fallback to audio recorder
       hadErrorRef.current = true;
       setIsRecording(false);
       detachWebSpeechHandlers();
       recognitionRef.current = null;
-      void startAudioRecording();
+      onError?.(getLocalizedMessage(uiLanguage, "generic"));
     }
   }, [
     detachWebSpeechHandlers,
@@ -274,7 +319,6 @@ export const useSpeechRecognition = ({
     onFinalResult,
     recognitionLang,
     resetTranscript,
-    startAudioRecording,
     uiLanguage,
   ]);
 
@@ -339,21 +383,38 @@ export const useSpeechRecognition = ({
       stopTextToSpeech();
     } catch {}
 
-    // Determine whether to use audio recorder or Web Speech API
-    // On native mobile (Android/iOS) or when Web Speech API lacks support,
-    // we directly use Audio Recording + Gemini Transcription.
-    const mustUseAudioRecorder =
-      !getSpeechRecognitionConstructor() ||
-      !isLanguageSupportedByWebSpeech(recognitionLang, uiLanguage) ||
-      isAndroidPlatform() ||
-      (isApplePlatform() && uiLanguage === "kn");
-
-    if (mustUseAudioRecorder) {
+    // 1. On native mobile apps (Capacitor on Android/iOS), use the audio recorder session
+    if (Capacitor.isNativePlatform()) {
       void startAudioRecording();
-    } else {
-      startWebSpeech();
+      return;
     }
-  }, [recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
+
+    // 2. On web, check for browser SpeechRecognition API support
+    const SpeechRecognition = getSpeechRecognitionConstructor();
+    if (!SpeechRecognition) {
+      const msg =
+        uiLanguage === "kn"
+          ? "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು Google Chrome ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ."
+          : uiLanguage === "hi"
+          ? "इस ब्राउज़र में वॉइस इनपुट समर्थित नहीं है। कृपया Google Chrome का उपयोग करें या नीचे टाइप करें।"
+          : "Voice recognition is not supported in this browser. Please use Google Chrome or type below.";
+      onError?.(msg);
+      return;
+    }
+
+    // 3. Apple Safari on iOS/macOS lacks Kannada speech recognition in WebKit
+    if (isApplePlatform() && (recognitionLang.toLowerCase().startsWith("kn") || uiLanguage === "kn")) {
+      const msg =
+        uiLanguage === "kn"
+          ? "Safari ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು Google Chrome ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಟೈಪ್ ಮಾಡಿ."
+          : "Kannada voice recognition is not supported in Safari. Please use Google Chrome or type your question below.";
+      onError?.(msg);
+      return;
+    }
+
+    // 4. In standard web browsers (Chrome, Edge, Safari for en/hi), start Web Speech API
+    void startWebSpeech();
+  }, [onError, recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
 
   useEffect(() => {
     return () => {

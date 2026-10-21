@@ -4,8 +4,9 @@ import { Mic, MicOff, Volume2, Loader2, Send, AlertCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
+const CHAT_URL = `${SUPABASE_URL}/functions/v1/farmer-chat`;
 
 const VoiceTab = () => {
   const { t, language } = useLanguage();
@@ -74,7 +75,7 @@ const VoiceTab = () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
         },
         body: JSON.stringify({
           messages: [{ role: "user", content: text }],

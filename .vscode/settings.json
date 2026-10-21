@@ -2,5 +2,23 @@
   "java.import.gradle.enabled": false,
   "java.configuration.updateBuildConfiguration": "disabled",
   "java.errors.incompleteClasspath.severity": "ignore",
-  "gradle.autoDetect": "off"
+  "gradle.autoDetect": "off",
+  "java.project.sourcePaths": [
+    "android/app/src/main/java"
+  ],
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/.metadata/**",
+    "**/archetype-resources/**",
+    "**/META-INF/maven/**",
+    "**/android/**"
+  ],
+  "java.project.resourceFilters": [
+    "node_modules",
+    ".git",
+    "android"
+  ],
+  "css.lint.unknownAtRules": "ignore",
+  "scss.lint.unknownAtRules": "ignore",
+  "less.lint.unknownAtRules": "ignore"
 }

@@ -3,6 +3,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { Send, Mic, MicOff, Bot, User, Loader2, Volume2, VolumeX } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
 
 interface Message {
   id: string;
@@ -22,7 +23,7 @@ const HelplineTab = () => {
 
   const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
 
-  const { isRecording, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
+  const { isRecording, isProcessing, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
     recognitionLang: langMap[language] || "en-IN",
     uiLanguage: language,
     onFinalResult: (text) => {
@@ -40,21 +41,29 @@ const HelplineTab = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    return () => {
+      stopTextToSpeech();
+    };
+  }, []);
+
   const speakText = useCallback((text: string, msgId: string) => {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const cleaned = text.replace(/[#*_`]/g, "").replace(/\n+/g, ". ");
-    const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.lang = langMap[language] || "en-IN";
-    utterance.rate = 0.9;
-    utterance.onend = () => setSpeakingId(null);
-    utterance.onerror = () => setSpeakingId(null);
+    stopTextToSpeech();
     setSpeakingId(msgId);
-    synth.speak(utterance);
+    playTextToSpeech({
+      text,
+      language: (language as "en" | "hi" | "kn") || "en",
+      onStart: () => setSpeakingId(msgId),
+      onEnd: () => setSpeakingId(null),
+      onError: (err) => {
+        console.warn("Speech error in HelplineTab:", err);
+        setSpeakingId(null);
+      },
+    });
   }, [language]);
 
   const stopSpeaking = () => {
-    window.speechSynthesis.cancel();
+    stopTextToSpeech();
     setSpeakingId(null);
   };
 
@@ -151,23 +160,30 @@ const HelplineTab = () => {
       return;
     }
 
+    if (isProcessing) return;
+
     stopSpeaking();
     startRecognition();
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] pb-16">
-      <div className="px-4 pt-6 pb-3">
-        <h1 className="text-2xl font-heading font-bold text-foreground">💬 {t("helplineTitle")}</h1>
-        <p className="text-muted-foreground text-sm">{t("helplineDescription")}</p>
+    <div className="w-full max-w-lg tablet:max-w-3xl lg:max-w-4xl mx-auto flex flex-col h-[calc(100dvh-4rem-env(safe-area-inset-bottom,0px))] pb-20">
+      <div className="px-4 pt-4 pb-2 border-b border-border/40">
+        <h1 className="text-xl xs:text-2xl font-heading font-bold text-foreground flex items-center gap-2">
+          <span>💬</span>
+          <span>{t("helplineTitle")}</span>
+        </h1>
+        <p className="text-muted-foreground text-xs xs:text-sm">{t("helplineDescription")}</p>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 space-y-3">
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {messages.length === 0 && (
-          <div className="text-center py-10 text-muted-foreground">
-            <Bot className="w-12 h-12 mx-auto mb-3 text-primary/40" />
-            <p className="font-semibold">{t("appName")}</p>
-            <p className="text-sm mt-1">{t("helplineDescription")}</p>
+          <div className="text-center py-12 text-muted-foreground">
+            <div className="w-16 h-16 rounded-full overflow-hidden mx-auto mb-3 shadow-md border-2 border-primary/20 bg-white/90">
+              <img src="/app-logo.png" alt="Raita Mitra" className="w-full h-full object-contain" />
+            </div>
+            <p className="font-heading font-bold text-base text-foreground">{t("appName")}</p>
+            <p className="text-xs xs:text-sm mt-1 max-w-xs mx-auto">{t("helplineDescription")}</p>
           </div>
         )}
 
@@ -178,10 +194,10 @@ const HelplineTab = () => {
                 <Bot className="w-4 h-4 text-primary" />
               </div>
             )}
-            <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${
+            <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
               msg.role === "user"
-                ? "bg-primary text-primary-foreground rounded-br-md"
-                : "bg-card border border-border text-foreground rounded-bl-md"
+                ? "bg-primary text-primary-foreground rounded-br-sm shadow-sm"
+                : "bg-card border border-border text-foreground rounded-bl-sm shadow-sm"
             }`}>
               {msg.role === "assistant" ? (
                 <div>
@@ -191,10 +207,10 @@ const HelplineTab = () => {
                   <div className="mt-2 flex justify-end">
                     <button
                       onClick={() => speakingId === msg.id ? stopSpeaking() : speakText(msg.content, msg.id)}
-                      className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+                      className="flex items-center gap-1.5 text-xs text-primary hover:text-primary/80 transition-colors p-1 touch-target min-h-[36px]"
                     >
-                      {speakingId === msg.id ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                      {speakingId === msg.id ? t("stopSpeaking") : t("speakResponse")}
+                      {speakingId === msg.id ? <VolumeX className="w-4 h-4 text-destructive" /> : <Volume2 className="w-4 h-4" />}
+                      <span>{speakingId === msg.id ? t("stopSpeaking") : t("speakResponse")}</span>
                     </button>
                   </div>
                 </div>
@@ -215,7 +231,7 @@ const HelplineTab = () => {
             <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
               <Bot className="w-4 h-4 text-primary" />
             </div>
-            <div className="bg-card border border-border rounded-2xl rounded-bl-md px-4 py-3">
+            <div className="bg-card border border-border rounded-2xl rounded-bl-sm px-4 py-3">
               <Loader2 className="w-4 h-4 animate-spin text-primary" />
             </div>
           </div>
@@ -224,34 +240,61 @@ const HelplineTab = () => {
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="px-4 py-3 border-t border-border bg-background">
-        <div className="flex gap-2">
+      <div className="px-4 py-3 border-t border-border bg-card/80 backdrop-blur-sm">
+        <div className="flex items-center gap-2">
           <button
             onClick={toggleVoice}
-            className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 transition-all ${
-              isRecording ? "bg-destructive animate-recording" : "bg-muted hover:bg-muted/80"
+            disabled={isProcessing}
+            aria-label={isRecording ? "Stop voice input" : isProcessing ? "Processing voice input" : "Start voice input"}
+            className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 transition-all touch-target ${
+              isRecording
+                ? "bg-destructive animate-recording text-destructive-foreground shadow-md"
+                : isProcessing
+                ? "bg-primary/20 text-primary cursor-wait"
+                : "bg-muted hover:bg-muted/80 text-foreground"
             }`}
           >
-            {isRecording ? <MicOff className="w-5 h-5 text-destructive-foreground" /> : <Mic className="w-5 h-5 text-muted-foreground" />}
+            {isProcessing ? (
+              <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            ) : isRecording ? (
+              <MicOff className="w-5 h-5" />
+            ) : (
+              <Mic className="w-5 h-5 text-muted-foreground" />
+            )}
           </button>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onFocus={() => {
+              setTimeout(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+              }, 300);
+            }}
             onKeyDown={(e) => e.key === "Enter" && sendMessage()}
             placeholder={t("typeMessage")}
-            className="flex-1 bg-muted rounded-xl px-4 py-2 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary/30"
+            className="flex-1 bg-muted rounded-xl px-4 py-3 text-base text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary/30 min-h-[48px]"
           />
           <button
             onClick={() => sendMessage()}
-            disabled={isLoading}
-            className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50"
+            disabled={isLoading || isProcessing || !input.trim()}
+            aria-label="Send message"
+            className="w-12 h-12 rounded-xl bg-primary text-primary-foreground flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 touch-target shadow-sm"
           >
             <Send className="w-5 h-5" />
           </button>
         </div>
-        {isRecording && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {transcript || t("listening")}
+        {(isRecording || isProcessing) && (
+          <p className="mt-2 text-xs text-primary font-medium flex items-center gap-1.5 animate-pulse">
+            <span>●</span>
+            <span>
+              {isProcessing
+                ? language === "kn"
+                  ? "ಧ್ವನಿಯನ್ನು ಪರಿವರ್ತಿಸಲಾಗುತ್ತಿದೆ..."
+                  : language === "hi"
+                  ? "आवाज़ समझी जा रही है..."
+                  : "Transcribing voice..."
+                : transcript || t("listening")}
+            </span>
           </p>
         )}
       </div>

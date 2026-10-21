@@ -12,8 +12,35 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
-  const [language, setLanguage] = useState<Language>("en");
-  const [isLanguageSelected, setIsLanguageSelected] = useState(false);
+  const [language, setLanguageState] = useState<Language>(() => {
+    try {
+      return (localStorage.getItem("agri_aid_lang") as Language) || "en";
+    } catch {
+      return "en";
+    }
+  });
+
+  const [isLanguageSelected, setIsLanguageSelectedState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("agri_aid_lang_selected") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const setLanguage = (lang: Language) => {
+    setLanguageState(lang);
+    try {
+      localStorage.setItem("agri_aid_lang", lang);
+    } catch {}
+  };
+
+  const setIsLanguageSelected = (selected: boolean) => {
+    setIsLanguageSelectedState(selected);
+    try {
+      localStorage.setItem("agri_aid_lang_selected", String(selected));
+    } catch {}
+  };
 
   const t = (key: string) => translations[language]?.[key] || key;
 

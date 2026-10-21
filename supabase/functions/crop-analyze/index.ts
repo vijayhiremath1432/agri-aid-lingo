@@ -9,12 +9,37 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { imageBase64, language } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return new Response(JSON.stringify({ error: "Invalid request payload" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { imageBase64, language = "en" } = body;
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
 
-    if (!imageBase64) {
-      return new Response(JSON.stringify({ error: "No image provided" }), {
+    if (!imageBase64 || typeof imageBase64 !== "string") {
+      return new Response(JSON.stringify({ error: "No image provided or invalid image format" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Protect against oversized base64 payloads (max ~6MB string ~= ~4.5MB raw image)
+    const MAX_BASE64_LENGTH = 8 * 1024 * 1024;
+    if (imageBase64.length > MAX_BASE64_LENGTH) {
+      return new Response(JSON.stringify({ error: "Image payload exceeds maximum allowed size (6MB). Please upload a smaller image." }), {
+        status: 413,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Verify data URL or valid image structure
+    if (!imageBase64.startsWith("data:image/") && !imageBase64.startsWith("http")) {
+      return new Response(JSON.stringify({ error: "Invalid image format. Expected image data URL or URL." }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -26,17 +51,34 @@ serve(async (req) => {
       kn: "Respond in Kannada (ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರಿಸಿ).",
     };
 
-    const systemPrompt = `You are an expert agricultural AI assistant for Indian farmers. Analyze the uploaded image and provide:
+    const systemPrompt = `You are an expert agricultural plant pathologist and crop doctor assisting Indian farmers through the Raita Mitra mobile app.
 
-1. **Crop/Plant Identification**: Identify the crop, plant, or soil type visible
-2. **Health Assessment**: Assess the health status - healthy, diseased, nutrient-deficient, etc.
-3. **Disease Detection**: If any disease is detected, name it and describe symptoms
-4. **Soil Analysis**: If soil is visible, comment on its type and condition
-5. **Recommendations**: Provide actionable advice - fertilizers, pesticides, watering schedule, etc.
-6. **Preventive Measures**: Suggest preventive care tips
+Analyze the uploaded image and adhere strictly to these clinical agricultural guidelines:
+
+1. **Relevance & Image Quality Check**:
+   - If the image is unrelated to agriculture, farming, crops, leaves, fruits, or soil (e.g. human face, vehicle, animal, indoor object): clearly state that this is not an agricultural subject and kindly prompt the farmer to take a photo of their crop or plant.
+   - If the image is too blurry, dark, or out-of-focus to analyze reliably: explicitly state that the image is unclear and explain what needs adjustment (lighting, focus, angle).
+
+2. **Crop Identification & Health Status**:
+   - Name of the crop/plant identified (in English and ${language}).
+   - Overall health status (Healthy / Diseased / Pest Damaged / Nutrient Deficient).
+
+3. **Suspected Disease & Confidence Score**:
+   - Suspected condition or disease name.
+   - Confidence Score: State clearly as **High Confidence (85%+)**, **Moderate Confidence (60-80%)**, or **Uncertain / Low Confidence (<60%)**.
+
+4. **Observed Symptoms**:
+   - 2-3 specific visual symptoms seen on the leaf, stem, fruit, or foliage.
+
+5. **Recommended Next Steps**:
+   - Organic or cultural immediate actions (e.g. pruning infected leaves, improving drainage).
+   - Safe agricultural treatment or bio-remedy.
+
+6. **Expert Verification Warning**:
+   - Include an advisory: "⚠️ For serious, fast-spreading, or uncertain conditions, please seek in-person verification from your local Krishi Vigyan Kendra (KVK) agricultural extension officer or call the Kisan Call Centre (1800-180-1551) before applying commercial chemical pesticides."
 
 ${langInstructions[language] || langInstructions.en}
-Keep the response practical and easy to understand for farmers. Use bullet points for clarity.`;
+Format with clear markdown headings and bullet points for easy mobile reading.`;
 
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",

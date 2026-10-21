@@ -5,9 +5,18 @@ export default {
   content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
   prefix: "",
   theme: {
+    screens: {
+      xs: "360px",       // Standard mobile (360-389px)
+      sm: "390px",       // Large mobile (390-429px)
+      md: "430px",       // Extra-large mobile (430-599px)
+      tablet: "600px",   // Tablet (600-1023px)
+      lg: "1024px",      // Desktop (1024px+)
+      xl: "1280px",
+      "2xl": "1400px",
+    },
     container: {
       center: true,
-      padding: "1.5rem",
+      padding: "1rem",
       screens: {
         "2xl": "1400px",
       },

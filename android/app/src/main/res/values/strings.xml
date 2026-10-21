@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Raita Mitra</string>
+    <string name="title_activity_main">Raita Mitra</string>
+    <string name="package_name">com.raitramitra.agriaid</string>
+    <string name="custom_url_scheme">com.raitramitra.agriaid</string>
+</resources>

@@ -11,14 +11,35 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+**/.DS_Store
+
+# Xcode & macOS
+xcuserdata/
+*.xcuserdatad
+*.xcuserstate
+DerivedData/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+
+# Mobile build artifacts
+android/app/build/
+android/.gradle/
+android/build/
+android/local.properties
+ios/App/build/
+ios/App/Pods/
+.build/
+
+

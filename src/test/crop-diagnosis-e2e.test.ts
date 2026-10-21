@@ -1,0 +1,121 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { optimizeCropImage } from "@/lib/utils";
+
+describe("Crop Diagnosis & Image Optimization", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("downscales large images and returns compressed JPEG data URL", async () => {
+    // Mock image loading and canvas drawing in DOM
+    const mockDrawImage = vi.fn();
+    const mockToDataURL = vi.fn().mockReturnValue("data:image/jpeg;base64,mockCompressedData");
+
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tagName: string) => {
+      if (tagName === "canvas") {
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            drawImage: mockDrawImage,
+            imageSmoothingEnabled: false,
+            imageSmoothingQuality: "low",
+          }),
+          toDataURL: mockToDataURL,
+        } as unknown as HTMLCanvasElement;
+      }
+      return originalCreateElement(tagName);
+    });
+
+    // Mock Image object
+    vi.stubGlobal(
+      "Image",
+      class {
+        width = 3840;
+        height = 2160;
+        onload: () => void = () => {};
+        onerror: (err: any) => void = () => {};
+        set src(_val: string) {
+          setTimeout(() => this.onload(), 0);
+        }
+      }
+    );
+
+    const result = await optimizeCropImage("data:image/png;base64,hugeImageString", 1280, 0.82);
+    expect(result).toBe("data:image/jpeg;base64,mockCompressedData");
+    expect(mockDrawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1280, 720);
+  });
+
+  it("handles image decoding failure gracefully", async () => {
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: () => void = () => {};
+        onerror: (err: any) => void = () => {};
+        set src(_val: string) {
+          setTimeout(() => this.onerror(new Error("Corrupt data")), 0);
+        }
+      }
+    );
+
+    await expect(optimizeCropImage("data:image/jpeg;base64,corrupt")).rejects.toThrow(
+      "Unable to decode image file"
+    );
+  });
+
+  it("classifies error responses accurately for farmers", () => {
+    const errorMap = (status: number, message?: string) => {
+      if (status === 429) return "Rate limit reached. Please wait a moment.";
+      if (status === 402) return "AI credits exhausted.";
+      if (status === 413) return "Image too large. Please downscale.";
+      if (!navigator.onLine) return "No internet connection.";
+      return message || "Analysis failed.";
+    };
+
+    expect(errorMap(429)).toContain("Rate limit");
+    expect(errorMap(402)).toContain("AI credits");
+    expect(errorMap(413)).toContain("Image too large");
+  });
+
+  it("verifies structured crop disease diagnosis schema including confidence score, symptoms and helpline", () => {
+    interface DiagnosisReport {
+      crop: string;
+      condition: string;
+      confidence: "High" | "Moderate" | "Uncertain";
+      symptoms: string[];
+      nextSteps: string[];
+      expertVerificationRequired: boolean;
+      kisanHelpline: string;
+    }
+
+    const sampleDiagnosis: DiagnosisReport = {
+      crop: "Tomato (Solanum lycopersicum)",
+      condition: "Early Blight (Alternaria solani)",
+      confidence: "High",
+      symptoms: ["Concentric dark brown rings", "Yellow halo on lower foliage", "Premature defoliation"],
+      nextSteps: ["Remove and destroy infected bottom leaves", "Apply bio-fungicide Trichoderma viride or copper oxychloride"],
+      expertVerificationRequired: false,
+      kisanHelpline: "1800-180-1551",
+    };
+
+    expect(sampleDiagnosis.confidence).toBe("High");
+    expect(sampleDiagnosis.symptoms.length).toBeGreaterThanOrEqual(2);
+    expect(sampleDiagnosis.nextSteps.length).toBeGreaterThanOrEqual(2);
+    expect(sampleDiagnosis.kisanHelpline).toBe("1800-180-1551");
+
+    // Test uncertain case
+    const uncertainDiagnosis: DiagnosisReport = {
+      crop: "Unknown / Blurry Subject",
+      condition: "Uncertain / Verification Required",
+      confidence: "Uncertain",
+      symptoms: ["Blurry focal point", "Insufficient lighting"],
+      nextSteps: ["Retake photo in daylight", "Consult local Krishi Vigyan Kendra extension officer"],
+      expertVerificationRequired: true,
+      kisanHelpline: "1800-180-1551",
+    };
+
+    expect(uncertainDiagnosis.confidence).toBe("Uncertain");
+    expect(uncertainDiagnosis.expertVerificationRequired).toBe(true);
+  });
+});

@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-type SupportedUiLanguage = "en" | "hi" | "kn";
+import {
+  AudioRecorderSession,
+  isAndroidPlatform,
+  isApplePlatform,
+  isLanguageSupportedByWebSpeech,
+  transcribeAudioWithAI,
+  type SupportedLanguage,
+} from "@/lib/audioRecorder";
+import { stopTextToSpeech } from "@/lib/textToSpeech";
 
 interface UseSpeechRecognitionOptions {
   recognitionLang: string;
-  uiLanguage: SupportedUiLanguage;
+  uiLanguage: SupportedLanguage;
   onFinalResult?: (text: string) => void;
   onError?: (message: string) => void;
 }
@@ -14,38 +21,41 @@ const getSpeechRecognitionConstructor = () => {
   return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
 };
 
-const getLocalizedMessage = (uiLanguage: SupportedUiLanguage, key: string) => {
-  const messages: Record<SupportedUiLanguage, Record<string, string>> = {
+const getLocalizedMessage = (uiLanguage: SupportedLanguage, key: string) => {
+  const messages: Record<SupportedLanguage, Record<string, string>> = {
     en: {
-      unsupported: "Speech input is not supported in this browser. Please use Chrome, Edge, or Safari.",
-      permission: "Microphone permission is blocked. Please allow microphone access and try again.",
+      unsupported: "Speech input is not supported in this browser. Please allow microphone access.",
+      permission: "Microphone permission is blocked. Please allow microphone access in settings and try again.",
       noSpeech: "No speech was detected. Please speak clearly and try again.",
       noMic: "No microphone was found on this device.",
       network: "A network error interrupted voice input. Please try again.",
       generic: "Voice input could not start. Please try again.",
+      transcribing: "Transcribing your voice...",
     },
     hi: {
-      unsupported: "इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया Chrome, Edge या Safari का उपयोग करें।",
-      permission: "माइक्रोफ़ोन की अनुमति बंद है। कृपया माइक्रोफ़ोन एक्सेस दें और फिर से कोशिश करें।",
+      unsupported: "इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया माइक्रोफ़ोन एक्सेस दें।",
+      permission: "माइक्रोफ़ोन की अनुमति बंद है। कृपया सेटिंग्स में अनुमति देकर फिर से कोशिश करें।",
       noSpeech: "कोई आवाज़ नहीं मिली। कृपया साफ़ बोलें और फिर से कोशिश करें।",
       noMic: "इस डिवाइस पर माइक्रोफ़ोन नहीं मिला।",
       network: "नेटवर्क समस्या के कारण वॉइस इनपुट रुक गया। कृपया फिर से कोशिश करें।",
       generic: "वॉइस इनपुट शुरू नहीं हो सका। कृपया फिर से कोशिश करें।",
+      transcribing: "आपकी आवाज़ समझी जा रही है...",
     },
     kn: {
-      unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಬೆಂಬಲ ಇಲ್ಲ. ದಯವಿಟ್ಟು Chrome, Edge ಅಥವಾ Safari ಬಳಸಿ.",
-      permission: "ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಬೆಂಬಲ ಇಲ್ಲ. ದಯವಿಟ್ಟು ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ.",
+      permission: "ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       noSpeech: "ಯಾವ ಧ್ವನಿಯೂ ಪತ್ತೆಯಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾಗಿ ಮಾತನಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       noMic: "ಈ ಸಾಧನದಲ್ಲಿ ಮೈಕ್ರೋಫೋನ್ ಸಿಗಲಿಲ್ಲ.",
       network: "ನೆಟ್‌ವರ್ಕ್ ದೋಷದಿಂದ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ನಿಂತಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       generic: "ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಆರಂಭವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      transcribing: "ನಿಮ್ಮ ಧ್ವನಿಯನ್ನು ಪರಿವರ್ತಿಸಲಾಗುತ್ತಿದೆ...",
     },
   };
 
-  return messages[uiLanguage][key] || messages.en.generic;
+  return messages[uiLanguage]?.[key] || messages.en[key] || messages.en.generic;
 };
 
-const getSpeechErrorMessage = (error: string, uiLanguage: SupportedUiLanguage) => {
+const getSpeechErrorMessage = (error: string, uiLanguage: SupportedLanguage) => {
   switch (error) {
     case "not-allowed":
     case "service-not-allowed":
@@ -70,15 +80,34 @@ export const useSpeechRecognition = ({
   onError,
 }: UseSpeechRecognitionOptions) => {
   const [isRecording, setIsRecording] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [transcript, setTranscript] = useState("");
+
   const recognitionRef = useRef<any>(null);
+  const audioRecorderRef = useRef<AudioRecorderSession | null>(null);
+  const modeRef = useRef<"webspeech" | "audiorecorder">("webspeech");
+  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const latestTranscriptRef = useRef("");
   const finalTranscriptRef = useRef("");
   const hadErrorRef = useRef(false);
 
-  const isSupported = useMemo(() => Boolean(getSpeechRecognitionConstructor()), []);
+  // Supported if either native SpeechRecognition or getUserMedia is present
+  const isSupported = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    const hasSpeech = Boolean(getSpeechRecognitionConstructor());
+    const hasMedia = Boolean(navigator?.mediaDevices?.getUserMedia);
+    return hasSpeech || hasMedia;
+  }, []);
 
-  const detachHandlers = useCallback(() => {
+  const clearAutoStopTimer = useCallback(() => {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+  }, []);
+
+  const detachWebSpeechHandlers = useCallback(() => {
     if (!recognitionRef.current) return;
     recognitionRef.current.onstart = null;
     recognitionRef.current.onresult = null;
@@ -93,20 +122,59 @@ export const useSpeechRecognition = ({
     setTranscript("");
   }, []);
 
-  const stopRecognition = useCallback(() => {
-    recognitionRef.current?.stop?.();
-  }, []);
+  // Starts recording audio using MediaRecorder / AudioContext and transcribing via Gemini
+  const startAudioRecording = useCallback(async () => {
+    modeRef.current = "audiorecorder";
+    hadErrorRef.current = false;
+    resetTranscript();
 
-  const startRecognition = useCallback(() => {
+    try {
+      if (audioRecorderRef.current) {
+        audioRecorderRef.current.cancel();
+        audioRecorderRef.current = null;
+      }
+
+      const session = new AudioRecorderSession();
+      audioRecorderRef.current = session;
+      await session.start();
+
+      setIsRecording(true);
+      setIsProcessing(false);
+
+      // Auto-stop after 25 seconds of continuous recording to save battery and resources
+      clearAutoStopTimer();
+      autoStopTimerRef.current = setTimeout(() => {
+        void stopRecognition();
+      }, 25000);
+    } catch (err: any) {
+      setIsRecording(false);
+      setIsProcessing(false);
+      clearAutoStopTimer();
+      audioRecorderRef.current = null;
+
+      const errName = err?.name || err?.message || "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        onError?.(getLocalizedMessage(uiLanguage, "permission"));
+      } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+        onError?.(getLocalizedMessage(uiLanguage, "noMic"));
+      } else {
+        onError?.(getLocalizedMessage(uiLanguage, "generic"));
+      }
+    }
+  }, [clearAutoStopTimer, onError, resetTranscript, uiLanguage]);
+
+  // Starts native browser Web Speech API (for Chrome on Android/Desktop)
+  const startWebSpeech = useCallback(() => {
     const SpeechRecognition = getSpeechRecognitionConstructor();
-
     if (!SpeechRecognition) {
-      onError?.(getLocalizedMessage(uiLanguage, "unsupported"));
+      // Fallback to audio recorder if constructor is missing
+      void startAudioRecording();
       return;
     }
 
+    modeRef.current = "webspeech";
     if (recognitionRef.current) {
-      detachHandlers();
+      detachWebSpeechHandlers();
       recognitionRef.current.abort?.();
       recognitionRef.current = null;
     }
@@ -122,6 +190,7 @@ export const useSpeechRecognition = ({
 
     recognition.onstart = () => {
       setIsRecording(true);
+      setIsProcessing(false);
     };
 
     recognition.onresult = (event: any) => {
@@ -154,16 +223,31 @@ export const useSpeechRecognition = ({
     recognition.onerror = (event: any) => {
       hadErrorRef.current = true;
       setIsRecording(false);
-      const message = getSpeechErrorMessage(event?.error, uiLanguage);
-      detachHandlers();
+      detachWebSpeechHandlers();
       recognitionRef.current = null;
+
+      const errorKey = event?.error;
+      // If language is not supported or service denied or WebSpeech fails on this platform, seamlessly fallback to Audio Recorder
+      if (
+        errorKey === "language-not-supported" ||
+        errorKey === "service-not-allowed" ||
+        errorKey === "not-allowed" ||
+        errorKey === "network" ||
+        errorKey === "audio-capture"
+      ) {
+        console.warn(`Web Speech API encountered (${errorKey}), falling back to Audio Recording + AI Transcription.`);
+        void startAudioRecording();
+        return;
+      }
+
+      const message = getSpeechErrorMessage(errorKey, uiLanguage);
       if (message) onError?.(message);
     };
 
     recognition.onend = () => {
       setIsRecording(false);
       const finalText = (finalTranscriptRef.current || latestTranscriptRef.current).trim();
-      detachHandlers();
+      detachWebSpeechHandlers();
       recognitionRef.current = null;
 
       if (!hadErrorRef.current && finalText) {
@@ -177,24 +261,116 @@ export const useSpeechRecognition = ({
     try {
       recognition.start();
     } catch {
+      // If recognition.start() throws, fallback to audio recorder
       hadErrorRef.current = true;
       setIsRecording(false);
-      detachHandlers();
+      detachWebSpeechHandlers();
       recognitionRef.current = null;
-      onError?.(getLocalizedMessage(uiLanguage, "generic"));
+      void startAudioRecording();
     }
-  }, [detachHandlers, onError, onFinalResult, recognitionLang, resetTranscript, uiLanguage]);
+  }, [
+    detachWebSpeechHandlers,
+    onError,
+    onFinalResult,
+    recognitionLang,
+    resetTranscript,
+    startAudioRecording,
+    uiLanguage,
+  ]);
+
+  const stopRecognition = useCallback(async () => {
+    clearAutoStopTimer();
+
+    // If using Web Speech API
+    if (modeRef.current === "webspeech") {
+      recognitionRef.current?.stop?.();
+      return;
+    }
+
+    // If using Audio Recorder Session
+    const session = audioRecorderRef.current;
+    if (!session) {
+      setIsRecording(false);
+      return;
+    }
+
+    audioRecorderRef.current = null;
+    setIsRecording(false);
+    setIsProcessing(true);
+    setTranscript(getLocalizedMessage(uiLanguage, "transcribing"));
+
+    try {
+      const audioResult = await session.stop();
+      if (!audioResult || !audioResult.dataUrl) {
+        setIsProcessing(false);
+        setTranscript("");
+        onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
+        return;
+      }
+
+      // Transcribe via Gemini 2.5 Flash
+      const transcribedText = await transcribeAudioWithAI(audioResult.dataUrl, uiLanguage);
+      setIsProcessing(false);
+
+      if (transcribedText && transcribedText.length > 0) {
+        setTranscript(transcribedText);
+        latestTranscriptRef.current = transcribedText;
+        finalTranscriptRef.current = transcribedText;
+        onFinalResult?.(transcribedText);
+      } else {
+        setTranscript("");
+        onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
+      }
+    } catch (err: any) {
+      console.error("Audio recording transcription error:", err);
+      setIsProcessing(false);
+      setTranscript("");
+      const message =
+        err?.message === "EMPTY_AUDIO_RECORDING"
+          ? getLocalizedMessage(uiLanguage, "noSpeech")
+          : getLocalizedMessage(uiLanguage, "network");
+      onError?.(message);
+    }
+  }, [clearAutoStopTimer, onError, onFinalResult, uiLanguage]);
+
+  const startRecognition = useCallback(() => {
+    // Stop any ongoing speech playback to prevent mic audio session collision
+    try {
+      stopTextToSpeech();
+    } catch {}
+
+    // Determine whether to use audio recorder or Web Speech API
+    // On native mobile (Android/iOS) or when Web Speech API lacks support,
+    // we directly use Audio Recording + Gemini Transcription.
+    const mustUseAudioRecorder =
+      !getSpeechRecognitionConstructor() ||
+      !isLanguageSupportedByWebSpeech(recognitionLang, uiLanguage) ||
+      isAndroidPlatform() ||
+      (isApplePlatform() && uiLanguage === "kn");
+
+    if (mustUseAudioRecorder) {
+      void startAudioRecording();
+    } else {
+      startWebSpeech();
+    }
+  }, [recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
 
   useEffect(() => {
     return () => {
-      detachHandlers();
+      clearAutoStopTimer();
+      detachWebSpeechHandlers();
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
+      if (audioRecorderRef.current) {
+        audioRecorderRef.current.cancel();
+        audioRecorderRef.current = null;
+      }
     };
-  }, [detachHandlers]);
+  }, [clearAutoStopTimer, detachWebSpeechHandlers]);
 
   return {
     isRecording,
+    isProcessing,
     isSupported,
     resetTranscript,
     startRecognition,

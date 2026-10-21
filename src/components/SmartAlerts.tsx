@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { CloudRain, Sun, Bug, Landmark, AlertTriangle, X } from "lucide-react";
+import { CloudRain, Sun, Bug, Landmark, AlertTriangle, X, Settings2, Bell, BellOff, Check } from "lucide-react";
 import type { Language } from "@/lib/translations";
 
 interface Alert {
@@ -89,9 +89,24 @@ const SmartAlerts = () => {
   const { t, language } = useLanguage();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [showSettings, setShowSettings] = useState(false);
+  const [prefs, setPrefs] = useState<{ weather: boolean; crop: boolean; scheme: boolean }>(() => {
+    try {
+      const saved = localStorage.getItem("raita_mitra_alert_prefs");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return { weather: true, crop: true, scheme: true };
+  });
+
+  const togglePref = (key: "weather" | "crop" | "scheme") => {
+    const updated = { ...prefs, [key]: !prefs[key] };
+    setPrefs(updated);
+    try {
+      localStorage.setItem("raita_mitra_alert_prefs", JSON.stringify(updated));
+    } catch {}
+  };
 
   useEffect(() => {
-    // Fetch weather for alert generation
     if (!navigator.geolocation) {
       setAlerts(generateAlerts(null));
       return;
@@ -124,33 +139,92 @@ const SmartAlerts = () => {
     );
   }, []);
 
-  const visibleAlerts = alerts.filter((a) => !dismissed.has(a.id));
-  if (visibleAlerts.length === 0) return null;
+  const visibleAlerts = alerts.filter((a) => !dismissed.has(a.id) && prefs[a.type]);
 
   return (
     <div>
-      <h2 className="text-lg font-heading font-bold text-foreground mb-3">🔔 {t("smartAlerts")}</h2>
-      <div className="space-y-2">
-        {visibleAlerts.map((alert) => {
-          const Icon = alert.icon;
-          return (
-            <div key={alert.id} className={`rounded-xl p-4 border flex gap-3 items-start ${severityStyles[alert.severity]}`}>
-              <div className="flex-shrink-0 mt-0.5">
-                <Icon className="w-5 h-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm">{alert.title[language]}</p>
-                <p className="text-xs mt-1 opacity-80">{alert.message[language]}</p>
-              </div>
-              <button onClick={() => setDismissed((s) => new Set(s).add(alert.id))} className="flex-shrink-0 opacity-50 hover:opacity-100">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          );
-        })}
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-lg font-heading font-bold text-foreground flex items-center gap-2">
+          <span>🔔</span>
+          <span>{t("smartAlerts")}</span>
+        </h2>
+        <button
+          onClick={() => setShowSettings(!showSettings)}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-xl bg-muted hover:bg-muted/80 text-foreground font-medium transition-colors border border-border min-h-[36px] touch-target"
+          aria-label="Alert preferences"
+        >
+          <Settings2 className="w-3.5 h-3.5 text-primary" />
+          <span>{t("alertSettings")}</span>
+        </button>
       </div>
+
+      {showSettings && (
+        <div className="p-4 mb-3 rounded-2xl bg-card border border-border shadow-sm space-y-3 animate-in fade-in">
+          <p className="text-xs font-semibold text-foreground">{t("alertSettings")}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              onClick={() => togglePref("weather")}
+              className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors min-h-[44px] touch-target ${
+                prefs.weather ? "bg-primary/10 border-primary/30 text-primary" : "bg-muted border-border text-muted-foreground"
+              }`}
+            >
+              <span>{t("weatherAlerts")}</span>
+              {prefs.weather ? <Check className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
+            </button>
+            <button
+              onClick={() => togglePref("crop")}
+              className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors min-h-[44px] touch-target ${
+                prefs.crop ? "bg-primary/10 border-primary/30 text-primary" : "bg-muted border-border text-muted-foreground"
+              }`}
+            >
+              <span>{t("cropAlerts")}</span>
+              {prefs.crop ? <Check className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
+            </button>
+            <button
+              onClick={() => togglePref("scheme")}
+              className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors min-h-[44px] touch-target ${
+                prefs.scheme ? "bg-primary/10 border-primary/30 text-primary" : "bg-muted border-border text-muted-foreground"
+              }`}
+            >
+              <span>{t("schemeAlerts")}</span>
+              {prefs.scheme ? <Check className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {visibleAlerts.length > 0 ? (
+        <div className="space-y-2">
+          {visibleAlerts.map((alert) => {
+            const Icon = alert.icon;
+            return (
+              <div key={alert.id} className={`rounded-xl p-4 border flex gap-3 items-start ${severityStyles[alert.severity]}`}>
+                <div className="flex-shrink-0 mt-0.5">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-sm">{alert.title[language]}</p>
+                  <p className="text-xs mt-1 opacity-80">{alert.message[language]}</p>
+                </div>
+                <button
+                  onClick={() => setDismissed((s) => new Set(s).add(alert.id))}
+                  className="flex-shrink-0 opacity-50 hover:opacity-100 p-1 min-h-[32px] min-w-[32px] flex items-center justify-center"
+                  aria-label="Dismiss alert"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="p-3 bg-muted/40 rounded-xl border border-border/50 text-xs text-muted-foreground text-center">
+          {t("alertsMuted")} — {t("alertSettings")}
+        </div>
+      )}
     </div>
   );
 };
 
 export default SmartAlerts;
+

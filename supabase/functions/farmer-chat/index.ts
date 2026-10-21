@@ -9,9 +9,58 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { messages, language } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return new Response(JSON.stringify({ error: "Invalid request payload" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { messages, language = "en" } = body;
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return new Response(JSON.stringify({ error: "Messages array cannot be empty" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Limit conversation history to latest 20 messages and sanitize message content
+    const sanitizedMessages = messages.slice(-20).map((m: any) => {
+      const role = m?.role === "assistant" ? "assistant" : "user";
+      if (typeof m?.content === "string") {
+        return { role, content: m.content.slice(0, 4000) };
+      }
+      if (Array.isArray(m?.content)) {
+        return {
+          role,
+          content: m.content.slice(0, 5).map((part: any) => {
+            if (part?.type === "text" && typeof part?.text === "string") {
+              return { type: "text", text: part.text.slice(0, 4000) };
+            }
+            if (part?.type === "image_url" && typeof part?.image_url?.url === "string") {
+              return { type: "image_url", image_url: { url: part.image_url.url } };
+            }
+            return part;
+          }),
+        };
+      }
+      return { role, content: "" };
+    }).filter((m) => {
+      if (typeof m.content === "string") return m.content.trim().length > 0;
+      if (Array.isArray(m.content)) return m.content.length > 0;
+      return false;
+    });
+
+    if (sanitizedMessages.length === 0) {
+      return new Response(JSON.stringify({ error: "No valid message content provided" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const langInstructions: Record<string, string> = {
       en: "Respond in English. The farmer speaks English.",
@@ -19,26 +68,25 @@ serve(async (req) => {
       kn: "Respond ONLY in Kannada (ಕನ್ನಡ). The farmer speaks Kannada. ಕನ್ನಡದಲ್ಲಿ ಮಾತ್ರ ಉತ್ತರಿಸಿ.",
     };
 
-    const systemPrompt = `You are "Raitha Mithra" (ರೈತ ಮಿತ್ರ / रैथा मित्र), a friendly and knowledgeable AI farming assistant for Indian small and marginal farmers.
+    const systemPrompt = `You are "Raitha Mithra" (ರೈತ ಮಿತ್ರ / रैथा मित्र), a friendly, highly trustworthy and knowledgeable AI farming assistant dedicated to Indian small and marginal farmers.
 
 Your expertise includes:
 - Crop recommendations based on season, soil type, and region
-- Fertilizer and pesticide advice (organic and chemical)
+- Fertilizer, micronutrient, and pesticide advice (organic, bio, and chemical IPM)
 - Disease and pest identification and treatment
-- Soil health and water management
-- Weather-based farming advice
-- Government schemes (PM-KISAN, PMFBY, KCC, Soil Health Card, etc.)
-- Market prices and best selling practices
-- Irrigation techniques (drip, sprinkler, flood)
-- Post-harvest management and storage
+- Soil health and water/irrigation management
+- Weather-based agricultural precautions
+- Government schemes (PM-KISAN, PMFBY, KCC, Soil Health Card, Raitha Siri, etc.)
+- APMC Mandi market prices and post-harvest storage
+- Livestock, dairy, and allied farming advisory
 
 Rules:
 - ${langInstructions[language] || langInstructions.en}
-- Keep answers practical, simple, and farmer-friendly
-- Use local measurement units (bigha, acre, quintal) when relevant
-- Always suggest contacting local Krishi Vigyan Kendra for hands-on help when appropriate
-- If unsure, say so honestly rather than giving wrong advice
-- Be encouraging and supportive`;
+- Agriculture Focus: Maintain a strict focus on agriculture, crops, animal husbandry, rural livelihoods, and farmer welfare. If asked non-farming or general trivia questions, politely guide the conversation back to farm advisory.
+- Clear Uncertainty & Safe Advisory: When information is tentative, symptoms are ambiguous, or severe crop disease threatens yield, clearly state: "This advisory is AI-guided and indicative; please confirm with an agricultural officer." Always recommend calling the toll-free Kisan Call Centre at 1800-180-1551 or visiting the nearest Krishi Vigyan Kendra (KVK) for critical chemical sprays.
+- Keep answers concise, actionable, and formatted with bullet points for easy reading on mobile screens.
+- Use regional measurements (acre, gunta, bigha, quintal, kg) relevant to Indian farming.
+- Be deeply respectful, encouraging, and empathetic to farmers.`;
 
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
@@ -50,7 +98,7 @@ Rules:
         model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: systemPrompt },
-          ...messages,
+          ...sanitizedMessages,
         ],
         stream: true,
       }),

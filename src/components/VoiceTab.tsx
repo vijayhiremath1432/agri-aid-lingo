@@ -1,44 +1,72 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useId, useEffect } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Mic, MicOff, Volume2, Loader2 } from "lucide-react";
+import { Mic, MicOff, Volume2, Loader2, Send, AlertCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/farmer-chat`;
 
 const VoiceTab = () => {
   const { t, language } = useLanguage();
+  const textInputId = useId();
   const [response, setResponse] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [typedQuestion, setTypedQuestion] = useState("");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [displayedPrompt, setDisplayedPrompt] = useState<string>("");
 
   const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
 
-  const { isRecording, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
+  const { isRecording, isProcessing, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
     recognitionLang: langMap[language] || "en-IN",
     uiLanguage: language,
     onFinalResult: (text) => {
+      setVoiceError(null);
+      setDisplayedPrompt(text);
       void getAIResponse(text);
     },
     onError: (message) => {
-      setResponse(`⚠️ ${message}`);
+      setVoiceError(message);
     },
   });
 
+  useEffect(() => {
+    return () => {
+      stopTextToSpeech();
+    };
+  }, []);
+
   const speakText = useCallback((text: string) => {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const cleaned = text.replace(/[#*_`]/g, "").replace(/\n+/g, ". ");
-    const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.lang = langMap[language] || "en-IN";
-    utterance.rate = 0.9;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    stopTextToSpeech();
     setIsSpeaking(true);
-    synth.speak(utterance);
+    playTextToSpeech({
+      text,
+      language: (language as "en" | "hi" | "kn") || "en",
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onError: (err) => {
+        console.warn("Speech error:", err);
+        setIsSpeaking(false);
+      },
+    });
   }, [language]);
 
   const getAIResponse = async (text: string) => {
+    if (!text.trim()) return;
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setResponse(
+        language === "kn"
+          ? "⚠️ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನೆಟ್‌ವರ್ಕ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+          : language === "hi"
+            ? "⚠️ कोई इंटरनेट कनेक्शन नहीं है। कृपया नेटवर्क जांचें और पुनः प्रयास करें।"
+            : "⚠️ No internet connection. Please check your network and try again."
+      );
+      return;
+    }
+
     setIsLoading(true);
     setResponse("");
     try {
@@ -54,8 +82,13 @@ const VoiceTab = () => {
         }),
       });
 
-      if (!resp.ok) throw new Error(`Error ${resp.status}`);
-      if (!resp.body) throw new Error("No response body");
+      if (!resp.ok) {
+        if (resp.status === 429) {
+          throw new Error("AI rate limit reached. Please wait a moment and try again.");
+        }
+        throw new Error(`Server error (${resp.status})`);
+      }
+      if (!resp.body) throw new Error("No response body received");
 
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
@@ -82,7 +115,7 @@ const VoiceTab = () => {
               fullResponse += content;
               setResponse(fullResponse);
             }
-          } catch {}
+          } catch { }
         }
       }
 
@@ -96,9 +129,21 @@ const VoiceTab = () => {
     }
   };
 
+  const handleTextSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!typedQuestion.trim() || isLoading) return;
+    const q = typedQuestion.trim();
+    setDisplayedPrompt(q);
+    setTypedQuestion("");
+    setVoiceError(null);
+    void getAIResponse(q);
+  };
+
   const startRecording = () => {
-    window.speechSynthesis.cancel();
+    if (isProcessing) return;
+    stopTextToSpeech();
     setIsSpeaking(false);
+    setVoiceError(null);
     setResponse("");
     startRecognition();
   };
@@ -108,27 +153,31 @@ const VoiceTab = () => {
   };
 
   const stopSpeaking = () => {
-    window.speechSynthesis.cancel();
+    stopTextToSpeech();
     setIsSpeaking(false);
   };
 
   return (
-    <div className="px-4 pt-6 pb-24 flex flex-col items-center">
-      <h1 className="text-2xl font-heading font-bold text-foreground mb-2">🎙️ {t("voiceTitle")}</h1>
-      <p className="text-muted-foreground text-center mb-10">{t("voiceDescription")}</p>
+    <div className="w-full max-w-lg tablet:max-w-2xl lg:max-w-3xl mx-auto px-4 xs:px-6 pt-6 pb-28 tablet:pb-32 flex flex-col items-center">
+      <h1 className="text-xl xs:text-2xl font-heading font-bold text-foreground mb-2 flex items-center gap-2">
+        <span>🎙️</span>
+        <span>{t("voiceTitle")}</span>
+      </h1>
+      <p className="text-muted-foreground text-center text-sm xs:text-base mb-6 max-w-md">{t("voiceDescription")}</p>
 
+      {/* Voice Recording Mic Button */}
       <button
         onClick={isRecording ? stopRecording : startRecording}
-        disabled={isLoading}
-        className={`w-32 h-32 rounded-full flex items-center justify-center transition-all ${
-          isRecording
-            ? "bg-destructive animate-recording shadow-lg shadow-destructive/30"
-            : isLoading
+        disabled={isLoading || isProcessing}
+        aria-label={isRecording ? "Stop voice recording" : isProcessing ? "Processing voice recording" : "Start voice recording"}
+        className={`w-28 h-28 xs:w-32 xs:h-32 rounded-full flex items-center justify-center transition-all touch-target ${isRecording
+          ? "bg-destructive animate-recording shadow-lg shadow-destructive/30"
+          : isLoading || isProcessing
             ? "bg-muted cursor-not-allowed"
-            : "bg-primary hover:opacity-90 shadow-lg shadow-primary/30"
-        }`}
+            : "bg-primary hover:opacity-90 active:scale-95 shadow-lg shadow-primary/30"
+          }`}
       >
-        {isLoading ? (
+        {isLoading || isProcessing ? (
           <Loader2 className="w-12 h-12 text-muted-foreground animate-spin" />
         ) : isRecording ? (
           <MicOff className="w-12 h-12 text-destructive-foreground" />
@@ -137,17 +186,69 @@ const VoiceTab = () => {
         )}
       </button>
 
-      <p className="mt-6 text-lg font-semibold text-foreground">
-        {isLoading ? t("analyzing") : isRecording ? t("listening") : t("tapToSpeak")}
+      <p className="mt-5 text-base xs:text-lg font-semibold text-foreground text-center">
+        {isLoading
+          ? t("analyzing")
+          : isProcessing
+            ? language === "kn"
+              ? "ಧ್ವನಿಯನ್ನು ಪರಿವರ್ತಿಸಲಾಗುತ್ತಿದೆ..."
+              : language === "hi"
+                ? "आवाज़ समझी जा रही है..."
+                : "Transcribing voice..."
+            : isRecording
+              ? t("listening")
+              : t("tapToSpeak")}
       </p>
 
-      {transcript && (
-        <div className="mt-6 w-full bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
-          <p className="text-sm text-muted-foreground mb-1">{language === "kn" ? "ನೀವು ಹೇಳಿದ್ದು:" : language === "hi" ? "आपने कहा:" : "You said:"}</p>
-          <p className="text-foreground font-semibold">{transcript}</p>
+      {/* Voice Error Notice with direct guidance to text alternative */}
+      {voiceError && (
+        <div className="mt-4 w-full bg-destructive/10 border border-destructive/20 rounded-2xl p-4 text-xs sm:text-sm text-destructive flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <div className="leading-relaxed">
+            <span className="font-semibold block">{voiceError}</span>
+            <span className="opacity-90 mt-0.5 block">{t("voiceErrorAlternative")}</span>
+          </div>
         </div>
       )}
 
+      {/* Text Alternative Input Form (For noisy environments, mic denial, or speech failure) */}
+      <form onSubmit={handleTextSubmit} className="mt-6 w-full flex items-center gap-2">
+        <label htmlFor={textInputId} className="sr-only">
+          {t("typeQuestionInstead")}
+        </label>
+        <input
+          id={textInputId}
+          type="text"
+          value={typedQuestion}
+          onChange={(e) => setTypedQuestion(e.target.value)}
+          placeholder={t("typeQuestionInstead")}
+          disabled={isLoading}
+          className="flex-1 bg-card border border-border rounded-2xl px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary shadow-sm transition-all"
+        />
+        <button
+          type="submit"
+          disabled={!typedQuestion.trim() || isLoading}
+          aria-label={t("sendQuestion")}
+          className="px-4 py-3 rounded-2xl bg-primary text-primary-foreground font-semibold text-sm hover:opacity-95 active:scale-95 disabled:opacity-50 transition-all flex items-center gap-1.5 touch-target shadow-sm flex-shrink-0"
+        >
+          <Send className="w-4 h-4" />
+          <span>{t("sendQuestion")}</span>
+        </button>
+      </form>
+
+      {/* Spoken or Typed Question Display */}
+      {(displayedPrompt || transcript) && (
+        <div className="mt-6 w-full bg-card rounded-2xl p-4 sm:p-5 shadow-[var(--card-shadow)] border border-border">
+          <p className="text-xs sm:text-sm text-muted-foreground mb-1">
+            {language === "kn" ? "ನೀವು ಕೇಳಿದ್ದು:" : language === "hi" ? "आपने पूछा:" : "Your question:"}
+          </p>
+          <p className="text-foreground font-semibold text-sm xs:text-base">
+            {displayedPrompt || transcript}
+          </p>
+        </div>
+      )}
+
+      {/* AI Response Card with Audio Read-Aloud */}
       {response && (
         <div className="mt-4 w-full bg-primary/5 rounded-2xl p-5 border border-primary/20">
           <div className="flex items-center justify-between mb-2">
@@ -156,12 +257,18 @@ const VoiceTab = () => {
               <span className="text-sm font-semibold text-primary">AI Response</span>
             </div>
             {isSpeaking && (
-              <button onClick={stopSpeaking} className="text-xs px-3 py-1 rounded-full bg-destructive/10 text-destructive font-medium">
+              <button
+                onClick={stopSpeaking}
+                className="text-xs px-3 py-1 rounded-full bg-destructive/10 text-destructive font-medium hover:bg-destructive/20 transition-colors touch-target"
+              >
                 {t("stopSpeaking")}
               </button>
             )}
             {!isSpeaking && !isLoading && (
-              <button onClick={() => speakText(response)} className="text-xs px-3 py-1 rounded-full bg-primary/10 text-primary font-medium">
+              <button
+                onClick={() => speakText(response)}
+                className="text-xs px-3 py-1 rounded-full bg-primary/10 text-primary font-medium hover:bg-primary/20 transition-colors touch-target"
+              >
                 {t("speakResponse")}
               </button>
             )}

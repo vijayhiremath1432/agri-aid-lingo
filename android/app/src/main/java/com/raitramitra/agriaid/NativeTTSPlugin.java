@@ -154,11 +154,11 @@ public class NativeTTSPlugin extends Plugin {
 
         Locale locale;
         if ("kn".equalsIgnoreCase(lang) || "kn-IN".equalsIgnoreCase(lang)) {
-            locale = new Locale("kn", "IN");
+            locale = Locale.forLanguageTag("kn-IN");
         } else if ("hi".equalsIgnoreCase(lang) || "hi-IN".equalsIgnoreCase(lang)) {
-            locale = new Locale("hi", "IN");
+            locale = Locale.forLanguageTag("hi-IN");
         } else {
-            locale = new Locale("en", "IN");
+            locale = Locale.forLanguageTag("en-IN");
         }
 
         int avail = tts.isLanguageAvailable(locale);
@@ -234,11 +234,11 @@ public class NativeTTSPlugin extends Plugin {
 
         Locale locale;
         if ("kn".equalsIgnoreCase(lang) || "kn-IN".equalsIgnoreCase(lang)) {
-            locale = new Locale("kn", "IN");
+            locale = Locale.forLanguageTag("kn-IN");
         } else if ("hi".equalsIgnoreCase(lang) || "hi-IN".equalsIgnoreCase(lang)) {
-            locale = new Locale("hi", "IN");
+            locale = Locale.forLanguageTag("hi-IN");
         } else {
-            locale = new Locale("en", "IN");
+            locale = Locale.forLanguageTag("en-IN");
         }
 
         int avail = tts.isLanguageAvailable(locale);

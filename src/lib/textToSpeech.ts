@@ -219,7 +219,8 @@ const playViaAudioStream = (
 
   if (!sharedAudioPlayer) {
     sharedAudioPlayer = new Audio();
-    sharedAudioPlayer.referrerPolicy = "no-referrer";
+    (sharedAudioPlayer as any).referrerPolicy = "no-referrer";
+    sharedAudioPlayer.setAttribute("referrerpolicy", "no-referrer");
     sharedAudioPlayer.preload = "auto";
   }
 

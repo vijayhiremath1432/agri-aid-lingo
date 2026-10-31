@@ -21,33 +21,75 @@ const getSpeechRecognitionConstructor = () => {
   return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
 };
 
+export const isBraveBrowser = (): boolean => {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  return Boolean((navigator as any).brave && typeof (navigator as any).brave.isBrave === "function");
+};
+
+/**
+ * Builds a resilient language fallback ladder for Web Speech API.
+ * For English on desktop, 'en-US' is universally supported by Chrome/Safari/Edge speech clusters,
+ * whereas regional dialects like 'en-IN' can suffer cloud connection or local pack misses.
+ */
+export const getLanguageFallbackLadder = (
+  requestedLang: string,
+  uiLanguage: SupportedLanguage
+): string[] => {
+  const ladder: string[] = [];
+  const primary = (requestedLang || "").trim();
+  if (primary) ladder.push(primary);
+
+  const navLang = typeof navigator !== "undefined" ? navigator.language : "";
+
+  if (uiLanguage === "en" || primary.toLowerCase().startsWith("en")) {
+    if (navLang && navLang.toLowerCase().startsWith("en") && !ladder.includes(navLang)) {
+      ladder.push(navLang);
+    }
+    if (!ladder.includes("en-US")) ladder.push("en-US");
+    if (!ladder.includes("en-IN")) ladder.push("en-IN");
+    if (!ladder.includes("en-GB")) ladder.push("en-GB");
+    if (!ladder.includes("en")) ladder.push("en");
+  } else if (uiLanguage === "hi" || primary.toLowerCase().startsWith("hi")) {
+    if (!ladder.includes("hi-IN")) ladder.push("hi-IN");
+    if (!ladder.includes("hi")) ladder.push("hi");
+  } else if (uiLanguage === "kn" || primary.toLowerCase().startsWith("kn")) {
+    if (!ladder.includes("kn-IN")) ladder.push("kn-IN");
+    if (!ladder.includes("kn")) ladder.push("kn");
+  }
+
+  return ladder.length > 0 ? ladder : ["en-US"];
+};
+
 const getLocalizedMessage = (uiLanguage: SupportedLanguage, key: string) => {
   const messages: Record<SupportedLanguage, Record<string, string>> = {
     en: {
-      unsupported: "Speech input is not supported in this browser. Please allow microphone access.",
+      unsupported: "Speech input is not supported in this browser. Please allow microphone access or use Google Chrome.",
       permission: "Microphone permission is blocked. Please allow microphone access in settings and try again.",
       noSpeech: "No speech was detected. Please speak clearly and try again.",
       noMic: "No microphone was found on this device.",
-      network: "A network error interrupted voice input. Please try again.",
-      generic: "Voice input could not start. Please try again.",
+      network: "A network error interrupted voice input. Please try again or type below.",
+      braveBlocked: "Voice recognition is blocked by Brave Shields or browser security. Please allow Google Services in Brave settings or type below.",
+      generic: "Voice input could not start. Please try again or type below.",
       transcribing: "Transcribing your voice...",
     },
     hi: {
-      unsupported: "इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया माइक्रोफ़ोन एक्सेस दें।",
+      unsupported: "इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया Google Chrome का उपयोग करें या नीचे टाइप करें।",
       permission: "माइक्रोफ़ोन की अनुमति बंद है। कृपया सेटिंग्स में अनुमति देकर फिर से कोशिश करें।",
       noSpeech: "कोई आवाज़ नहीं मिली। कृपया साफ़ बोलें और फिर से कोशिश करें।",
       noMic: "इस डिवाइस पर माइक्रोफ़ोन नहीं मिला।",
-      network: "नेटवर्क समस्या के कारण वॉइस इनपुट रुक गया। कृपया फिर से कोशिश करें।",
-      generic: "वॉइस इनपुट शुरू नहीं हो सका। कृपया फिर से कोशिश करें।",
+      network: "नेटवर्क समस्या के कारण वॉइस इनपुट रुक गया। कृपया फिर से कोशिश करें या नीचे टाइप करें।",
+      braveBlocked: "वॉइस पहचान Brave Shields या ब्राउज़र सुरक्षा द्वारा अवरुद्ध है। कृपया सेटिंग्स में अनुमति दें या नीचे टाइप करें।",
+      generic: "वॉइस इनपुट शुरू नहीं हो सका। कृपया फिर से कोशिश करें या नीचे टाइप करें।",
       transcribing: "आपकी आवाज़ समझी जा रही है...",
     },
     kn: {
-      unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಬೆಂಬಲ ಇಲ್ಲ. ದಯವಿಟ್ಟು ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ.",
+      unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಬೆಂಬಲ ಇಲ್ಲ. ದಯವಿಟ್ಟು Google Chrome ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
       permission: "ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       noSpeech: "ಯಾವ ಧ್ವನಿಯೂ ಪತ್ತೆಯಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾಗಿ ಮಾತನಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       noMic: "ಈ ಸಾಧನದಲ್ಲಿ ಮೈಕ್ರೋಫೋನ್ ಸಿಗಲಿಲ್ಲ.",
-      network: "ನೆಟ್‌ವರ್ಕ್ ದೋಷದಿಂದ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ನಿಂತಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-      generic: "ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಆರಂಭವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      network: "ನೆಟ್‌ವರ್ಕ್ ದೋಷದಿಂದ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ನಿಂತಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+      braveBlocked: "Brave Shields ಅಥವಾ ಬ್ರೌಸರ್ ಭದ್ರತೆಯಿಂದ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಸಕ್ರಿಯಗೊಳಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+      generic: "ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಆರಂಭವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
       transcribing: "ನಿಮ್ಮ ಧ್ವನಿಯನ್ನು ಪರಿವರ್ತಿಸಲಾಗುತ್ತಿದೆ...",
     },
   };
@@ -65,7 +107,9 @@ const getSpeechErrorMessage = (error: string, uiLanguage: SupportedLanguage) => 
     case "audio-capture":
       return getLocalizedMessage(uiLanguage, "noMic");
     case "network":
-      return getLocalizedMessage(uiLanguage, "network");
+      return isBraveBrowser()
+        ? getLocalizedMessage(uiLanguage, "braveBlocked")
+        : getLocalizedMessage(uiLanguage, "network");
     case "aborted":
       return "";
     default:
@@ -87,11 +131,12 @@ export const useSpeechRecognition = ({
   const audioRecorderRef = useRef<AudioRecorderSession | null>(null);
   const modeRef = useRef<"webspeech" | "audiorecorder">("webspeech");
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const latestTranscriptRef = useRef("");
   const finalTranscriptRef = useRef("");
   const hadErrorRef = useRef(false);
-  const networkRetryRef = useRef(0);
+  const retryCountRef = useRef(0);
 
   // Supported if either native SpeechRecognition or getUserMedia is present
   const isSupported = useMemo(() => {
@@ -105,6 +150,13 @@ export const useSpeechRecognition = ({
     if (autoStopTimerRef.current) {
       clearTimeout(autoStopTimerRef.current);
       autoStopTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     }
   }, []);
 
@@ -164,8 +216,8 @@ export const useSpeechRecognition = ({
     }
   }, [clearAutoStopTimer, onError, resetTranscript, uiLanguage]);
 
-  // Starts native browser Web Speech API (for Chrome, Edge, and mobile browsers)
-  const startWebSpeech = useCallback(async (forcedLang?: string) => {
+  // Starts native browser Web Speech API (for Chrome, Edge, and mobile browsers) with multi-tier language fallback
+  const startWebSpeech = useCallback(async (retryIndex = 0) => {
     const SpeechRecognition = getSpeechRecognitionConstructor();
     if (!SpeechRecognition) {
       onError?.(getLocalizedMessage(uiLanguage, "unsupported"));
@@ -192,16 +244,22 @@ export const useSpeechRecognition = ({
         recognitionRef.current.abort?.();
       } catch {}
       recognitionRef.current = null;
+      // Brief pause for browser speech recognizer to reset internal state
+      await new Promise((r) => setTimeout(r, 40));
     }
 
     hadErrorRef.current = false;
     resetTranscript();
 
-    const targetLang = forcedLang || recognitionLang;
+    const fallbackLadder = getLanguageFallbackLadder(recognitionLang, uiLanguage);
+    const targetLang = fallbackLadder[retryIndex] || fallbackLadder[0] || recognitionLang;
+    // On 2nd retry, try single-shot recognition if streaming WebSocket was blocked
+    const useInterim = retryIndex < 2;
+
     const recognition = new SpeechRecognition();
     recognition.lang = targetLang;
     recognition.continuous = false;
-    recognition.interimResults = true;
+    recognition.interimResults = useInterim;
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
@@ -242,23 +300,20 @@ export const useSpeechRecognition = ({
       const errorKey = event?.error;
 
       // When browser's speech recognition cloud service experiences a transient network drop or dialect failure,
-      // cleanly retry once (with fallback to navigator.language or en-US if English dialect failed)
-      if (errorKey === "network" && networkRetryRef.current < 1) {
-        networkRetryRef.current += 1;
+      // cleanly retry across the fallback ladder (e.g. en-IN -> en-US -> en-GB or single-shot)
+      if (errorKey === "network" && retryIndex < fallbackLadder.length - 1 && retryIndex < 2) {
+        const nextIndex = retryIndex + 1;
+        retryCountRef.current = nextIndex;
         detachWebSpeechHandlers();
         try {
           recognitionRef.current?.abort?.();
         } catch {}
         recognitionRef.current = null;
 
-        let fallbackLang = targetLang;
-        if (targetLang.toLowerCase().startsWith("en") && targetLang !== "en-US") {
-          fallbackLang = (typeof navigator !== "undefined" && navigator?.language) || "en-US";
-        }
-
-        setTimeout(() => {
-          void startWebSpeech(fallbackLang);
-        }, 400);
+        clearRetryTimer();
+        retryTimerRef.current = setTimeout(() => {
+          void startWebSpeech(nextIndex);
+        }, 200 * nextIndex);
         return;
       }
 
@@ -276,6 +331,10 @@ export const useSpeechRecognition = ({
         return;
       }
       if (errorKey === "language-not-supported") {
+        if (retryIndex < fallbackLadder.length - 1) {
+          void startWebSpeech(retryIndex + 1);
+          return;
+        }
         const msg =
           uiLanguage === "kn"
             ? "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು Chrome ಬ್ರೌಸರ್ ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ."
@@ -319,6 +378,7 @@ export const useSpeechRecognition = ({
       onError?.(getLocalizedMessage(uiLanguage, "generic"));
     }
   }, [
+    clearRetryTimer,
     detachWebSpeechHandlers,
     onError,
     onFinalResult,
@@ -329,6 +389,7 @@ export const useSpeechRecognition = ({
 
   const stopRecognition = useCallback(async () => {
     clearAutoStopTimer();
+    clearRetryTimer();
 
     // If using Web Speech API
     if (modeRef.current === "webspeech") {
@@ -380,15 +441,21 @@ export const useSpeechRecognition = ({
           : getLocalizedMessage(uiLanguage, "network");
       onError?.(message);
     }
-  }, [clearAutoStopTimer, onError, onFinalResult, uiLanguage]);
+  }, [clearAutoStopTimer, clearRetryTimer, onError, onFinalResult, uiLanguage]);
 
-  const startRecognition = useCallback(() => {
-    // Stop any ongoing speech playback to prevent mic audio session collision
+  const startRecognition = useCallback(async () => {
+    clearRetryTimer();
+    clearAutoStopTimer();
+
+    // Stop any ongoing speech playback with small stabilization delay to prevent mic audio session collision
     try {
       stopTextToSpeech();
     } catch {}
 
-    networkRetryRef.current = 0;
+    // Allow 80ms for OS audio hardware abstraction layer to settle
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    retryCountRef.current = 0;
 
     // 1. On native mobile apps (Capacitor on Android/iOS), use the audio recorder session
     if (Capacitor.isNativePlatform()) {
@@ -419,13 +486,14 @@ export const useSpeechRecognition = ({
       return;
     }
 
-    // 4. In standard web browsers (Chrome, Edge, Safari for en/hi), start Web Speech API
+    // 4. In standard web browsers (Chrome, Edge, Safari for en/hi), start Web Speech API with fallback ladder
     void startWebSpeech();
-  }, [onError, recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
+  }, [clearAutoStopTimer, clearRetryTimer, onError, recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
 
   useEffect(() => {
     return () => {
       clearAutoStopTimer();
+      clearRetryTimer();
       detachWebSpeechHandlers();
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
@@ -434,7 +502,7 @@ export const useSpeechRecognition = ({
         audioRecorderRef.current = null;
       }
     };
-  }, [clearAutoStopTimer, detachWebSpeechHandlers]);
+  }, [clearAutoStopTimer, clearRetryTimer, detachWebSpeechHandlers]);
 
   return {
     isRecording,

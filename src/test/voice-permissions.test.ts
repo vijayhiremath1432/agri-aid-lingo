@@ -91,4 +91,38 @@ describe("Voice and Permissions Testing", () => {
     Object.defineProperty(navigator, "userAgent", { value: origUA, configurable: true });
     Object.defineProperty(navigator, "platform", { value: origPlatform, configurable: true });
   });
+
+  it("builds correct resilient multi-tier fallback ladder for Web Speech API", async () => {
+    const { getLanguageFallbackLadder } = await import("@/hooks/useSpeechRecognition");
+    
+    // English ladder must include en-US for desktop resilience
+    const enLadder = getLanguageFallbackLadder("en-IN", "en");
+    expect(enLadder).toContain("en-IN");
+    expect(enLadder).toContain("en-US");
+    expect(enLadder[0]).toBe("en-IN");
+    expect(enLadder.indexOf("en-US")).toBeGreaterThan(0);
+
+    // Hindi ladder must include hi-IN and hi
+    const hiLadder = getLanguageFallbackLadder("hi-IN", "hi");
+    expect(hiLadder).toContain("hi-IN");
+    expect(hiLadder).toContain("hi");
+
+    // Kannada ladder must include kn-IN and kn
+    const knLadder = getLanguageFallbackLadder("kn-IN", "kn");
+    expect(knLadder).toContain("kn-IN");
+    expect(knLadder).toContain("kn");
+  });
+
+  it("detects Brave browser shields properly", async () => {
+    const { isBraveBrowser } = await import("@/hooks/useSpeechRecognition");
+
+    expect(isBraveBrowser()).toBe(false);
+
+    // Simulate Brave
+    (navigator as any).brave = { isBrave: () => Promise.resolve(true) };
+    expect(isBraveBrowser()).toBe(true);
+
+    delete (navigator as any).brave;
+    expect(isBraveBrowser()).toBe(false);
+  });
 });

@@ -18,10 +18,20 @@ const VoiceTab = () => {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [displayedPrompt, setDisplayedPrompt] = useState<string>("");
 
-  const langMap: Record<string, string> = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" };
+  const getRecognitionLang = (lang: string) => {
+    if (lang === "en") {
+      if (typeof navigator !== "undefined" && navigator?.language?.toLowerCase().startsWith("en")) {
+        return navigator.language;
+      }
+      return "en-IN";
+    }
+    if (lang === "hi") return "hi-IN";
+    if (lang === "kn") return "kn-IN";
+    return "en-IN";
+  };
 
   const { isRecording, isProcessing, startRecognition, stopRecognition, transcript } = useSpeechRecognition({
-    recognitionLang: langMap[language] || "en-IN",
+    recognitionLang: getRecognitionLang(language),
     uiLanguage: language,
     onFinalResult: (text) => {
       setVoiceError(null);

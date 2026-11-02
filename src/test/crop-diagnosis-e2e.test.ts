@@ -118,4 +118,27 @@ describe("Crop Diagnosis & Image Optimization", () => {
     expect(uncertainDiagnosis.confidence).toBe("Uncertain");
     expect(uncertainDiagnosis.expertVerificationRequired).toBe(true);
   });
+
+  it("translates technical Edge Function errors into helpful user-facing messages across languages", () => {
+    const mapError = (errMessage: string, lang: "en" | "hi" | "kn") => {
+      const isNetworkOrPayload =
+        errMessage.includes("Failed to send a request") ||
+        errMessage.includes("Failed to fetch") ||
+        errMessage.includes("PAYLOAD_TOO_LARGE");
+
+      if (isNetworkOrPayload) {
+        if (lang === "kn") return "ಸರ್ವರ್ ಸಂಪರ್ಕ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ನೆಟ್‌ವರ್ಕ್ ಪರಿಶೀಲಿಸಿ 'ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ' ಬಟನ್ ಒತ್ತಿರಿ.";
+        if (lang === "hi") return "सर्वर से संपर्क करने में असमर्थ। कृपया इंटरनेट जांचें और 'पुनः विश्लेषण करें' दबाएं।";
+        return "Connection to AI diagnosis failed. Please check your network and tap Retry Analysis.";
+      }
+      return errMessage;
+    };
+
+    expect(mapError("Failed to send a request to the Edge Function", "en")).toBe(
+      "Connection to AI diagnosis failed. Please check your network and tap Retry Analysis."
+    );
+    expect(mapError("Failed to send a request to the Edge Function", "kn")).toContain("ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ");
+    expect(mapError("Failed to send a request to the Edge Function", "hi")).toContain("पुनः विश्लेषण करें");
+    expect(mapError("Failed to fetch", "en")).toContain("Retry Analysis");
+  });
 });

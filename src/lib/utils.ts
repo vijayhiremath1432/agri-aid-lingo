@@ -12,8 +12,8 @@ export function cn(...inputs: ClassValue[]) {
  */
 export async function optimizeCropImage(
   fileOrBase64: File | string,
-  maxDimension = 1280,
-  quality = 0.82
+  maxDimension = 1024,
+  quality = 0.75
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -42,7 +42,24 @@ export async function optimizeCropImage(
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, width, height);
-      const compressedDataUrl = canvas.toDataURL("image/jpeg", quality);
+      let compressedDataUrl = canvas.toDataURL("image/jpeg", quality);
+
+      // Adaptive second pass: if payload is still > 1MB, downscale slightly to guarantee fast transport
+      if (compressedDataUrl.length > 1024 * 1024 && width > 640 && height > 640) {
+        const secondCanvas = document.createElement("canvas");
+        const w2 = Math.round(width * 0.75);
+        const h2 = Math.round(height * 0.75);
+        secondCanvas.width = w2;
+        secondCanvas.height = h2;
+        const ctx2 = secondCanvas.getContext("2d");
+        if (ctx2) {
+          ctx2.imageSmoothingEnabled = true;
+          ctx2.imageSmoothingQuality = "high";
+          ctx2.drawImage(canvas, 0, 0, w2, h2);
+          compressedDataUrl = secondCanvas.toDataURL("image/jpeg", 0.65);
+        }
+      }
+
       resolve(compressedDataUrl);
     };
 

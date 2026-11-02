@@ -117,7 +117,10 @@ Format with clear markdown headings and bullet points for easy mobile reading.`;
       }
       const t = await response.text();
       console.error("AI gateway error:", response.status, t);
-      throw new Error("AI analysis failed");
+      return new Response(JSON.stringify({ error: "AI analysis service is temporarily unavailable. Please try again." }), {
+        status: response.status || 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const data = await response.json();

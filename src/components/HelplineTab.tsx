@@ -4,7 +4,7 @@ import { Send, Mic, MicOff, Bot, User, Loader2, Volume2, VolumeX } from "lucide-
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 
 interface Message {
   id: string;
@@ -79,22 +79,46 @@ const HelplineTab = () => {
   };
 
   const streamChat = async (allMessages: { role: string; content: string }[]) => {
-    const resp = await fetch(CHAT_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-      },
-      body: JSON.stringify({ messages: allMessages, language }),
-    });
+    let bodyStream: ReadableStream<Uint8Array> | null = null;
 
-    if (!resp.ok) {
-      const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.error || `Error ${resp.status}`);
+    // 1. Try native supabase.functions.invoke first
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke("farmer-chat", {
+        body: { messages: allMessages, language },
+      });
+
+      if (!fnError && data) {
+        if (typeof (data as any).getReader === "function") {
+          bodyStream = data as ReadableStream<Uint8Array>;
+        } else if (data.body && typeof data.body.getReader === "function") {
+          bodyStream = data.body as ReadableStream<Uint8Array>;
+        }
+      }
+    } catch (invokeErr) {
+      console.warn("HelplineTab invoke fallback to direct fetch:", invokeErr);
     }
-    if (!resp.body) throw new Error("No response body");
 
-    const reader = resp.body.getReader();
+    // 2. Direct fetch with full headers if invoke did not yield a stream
+    if (!bodyStream) {
+      const resp = await fetch(CHAT_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        },
+        body: JSON.stringify({ messages: allMessages, language }),
+      });
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `Error ${resp.status}`);
+      }
+      if (!resp.body) throw new Error("No response body");
+      bodyStream = resp.body;
+    }
+
+    const reader = bodyStream.getReader();
     const decoder = new TextDecoder();
     let textBuffer = "";
     let assistantSoFar = "";

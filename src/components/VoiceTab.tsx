@@ -4,7 +4,7 @@ import { Mic, MicOff, Volume2, Loader2, Send, AlertCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 
 const CHAT_URL = `${SUPABASE_URL}/functions/v1/farmer-chat`;
 
@@ -80,31 +80,62 @@ const VoiceTab = () => {
 
     setIsLoading(true);
     setResponse("");
+    let fullResponse = "";
+
     try {
-      const resp = await fetch(CHAT_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-        },
-        body: JSON.stringify({
-          messages: [{ role: "user", content: text }],
-          language,
-        }),
-      });
+      let bodyStream: ReadableStream<Uint8Array> | null = null;
 
-      if (!resp.ok) {
-        if (resp.status === 429) {
-          throw new Error("AI rate limit reached. Please wait a moment and try again.");
+      // 1. Try supabase.functions.invoke first (handles apikey, authorization, credentials, and CORS natively)
+      try {
+        const { data, error: fnError } = await supabase.functions.invoke("farmer-chat", {
+          body: {
+            messages: [{ role: "user", content: text }],
+            language,
+          },
+        });
+
+        if (!fnError && data) {
+          if (typeof (data as any).getReader === "function") {
+            bodyStream = data as ReadableStream<Uint8Array>;
+          } else if (data.body && typeof data.body.getReader === "function") {
+            bodyStream = data.body as ReadableStream<Uint8Array>;
+          }
         }
-        throw new Error(`Server error (${resp.status})`);
+      } catch (invokeErr) {
+        console.warn("supabase.functions.invoke fallback to direct fetch:", invokeErr);
       }
-      if (!resp.body) throw new Error("No response body received");
 
-      const reader = resp.body.getReader();
+      // 2. Direct fetch with both apikey and Authorization headers if invoke did not yield a stream
+      if (!bodyStream) {
+        const resp = await fetch(CHAT_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: SUPABASE_PUBLISHABLE_KEY,
+            Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({
+            messages: [{ role: "user", content: text }],
+            language,
+          }),
+        });
+
+        if (!resp.ok) {
+          if (resp.status === 429) {
+            throw new Error("AI rate limit reached. Please wait a moment and try again.");
+          }
+          if (resp.status === 402) {
+            throw new Error("AI service quota reached. Please try again later.");
+          }
+          throw new Error(`Server error (${resp.status})`);
+        }
+        if (!resp.body) throw new Error("No response body received");
+        bodyStream = resp.body;
+      }
+
+      const reader = bodyStream.getReader();
       const decoder = new TextDecoder();
       let textBuffer = "";
-      let fullResponse = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -132,9 +163,27 @@ const VoiceTab = () => {
 
       if (fullResponse) {
         speakText(fullResponse);
+      } else {
+        throw new Error(
+          language === "kn"
+            ? "ಯಾವುದೇ ಪ್ರತಿಕ್ರಿಯೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+            : language === "hi"
+            ? "कोई प्रतिक्रिया नहीं मिली। कृपया पुनः प्रयास करें।"
+            : "No response received. Please try again."
+        );
       }
     } catch (e: any) {
-      setResponse(`⚠️ ${e.message || "Something went wrong"}`);
+      if (!fullResponse) {
+        const errorMsg =
+          e?.message === "Failed to fetch"
+            ? language === "kn"
+              ? "⚠️ ನೆಟ್‌ವರ್ಕ್ ದೋಷ: ಸರ್ವರ್ ಸಂಪರ್ಕ ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ."
+              : language === "hi"
+              ? "⚠️ नेटवर्क त्रुटि: सर्वर से कनेक्ट नहीं हो सका। कृपया अपना इंटरनेट जांचें।"
+              : "⚠️ Network connection error. Unable to connect to advisory service. Please check your internet connection."
+            : `⚠️ ${e?.message || "Something went wrong"}`;
+        setResponse(errorMsg);
+      }
     } finally {
       setIsLoading(false);
     }

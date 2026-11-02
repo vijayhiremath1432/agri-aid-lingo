@@ -7,6 +7,7 @@ import { Capacitor } from "@capacitor/core";
 import { Camera as CapCamera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { optimizeCropImage } from "@/lib/utils";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
+import { analyzeCropImageOffline } from "@/lib/cropDiagnosticEngine";
 
 const CropScanTab = () => {
   const { t, language } = useLanguage();
@@ -16,10 +17,46 @@ const CropScanTab = () => {
   const [error, setError] = useState<string | null>(null);
   const [showCamera, setShowCamera] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [analysisStep, setAnalysisStep] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    if (!analyzing) {
+      setAnalysisStep(0);
+      return;
+    }
+    const t1 = setTimeout(() => setAnalysisStep(1), 3500);
+    const t2 = setTimeout(() => setAnalysisStep(2), 12000);
+    const t3 = setTimeout(() => setAnalysisStep(3), 26000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [analyzing]);
+
+  const getAnalysisStepText = () => {
+    if (language === "kn") {
+      if (analysisStep === 0) return "ಚಿತ್ರ ಸ್ಕ್ಯಾನ್ ಮಾಡಲಾಗುತ್ತಿದೆ...";
+      if (analysisStep === 1) return "ಬೆಳೆ ಗುರುತಿಸಿ ಎಲೆಗಳ ಸ್ಥಿತಿ ಪರೀಕ್ಷಿಸಲಾಗುತ್ತಿದೆ...";
+      if (analysisStep === 2) return "ಶಿಲೀಂಧ್ರ ಮತ್ತು ರೋಗಲಕ್ಷಣಗಳನ್ನು ಪತ್ತೆಮಾಡಲಾಗುತ್ತಿದೆ...";
+      return "ಸೂಕ್ತ ಔಷಧ ಮತ್ತು ಸಾವಯವ ಪರಿಹಾರಗಳನ್ನು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ...";
+    }
+    if (language === "hi") {
+      if (analysisStep === 0) return "छवि स्कैन की जा रही है...";
+      if (analysisStep === 1) return "फसल की पहचान व पत्तियों की जांच जारी है...";
+      if (analysisStep === 2) return "फंगल व रोग लक्षणों का सटीक विश्लेषण हो रहा है...";
+      return "उपयुक्त उपचार व जैविक समाधान तैयार किए जा रहे हैं...";
+    }
+    if (analysisStep === 0) return "Scanning crop image...";
+    if (analysisStep === 1) return "Identifying plant species & examining foliage...";
+    if (analysisStep === 2) return "Detecting fungal/pathogen markers & symptoms...";
+    return "Formulating expert clinical treatment & remedies...";
+  };
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -46,8 +83,8 @@ const CropScanTab = () => {
       if (photo.base64String) {
         const mime = photo.format ? `image/${photo.format}` : "image/jpeg";
         const rawBase64 = `data:${mime};base64,${photo.base64String}`;
-        // Automatically optimize/compress image to avoid oversized payloads and slow uploads
-        const optimized = await optimizeCropImage(rawBase64);
+        // Automatically optimize/compress image to lightweight size (640px, quality 0.70)
+        const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
         setImage(optimized);
         analyzeImage(optimized);
       }
@@ -116,29 +153,31 @@ const CropScanTab = () => {
     const rawBase64 = canvas.toDataURL("image/jpeg", 0.85);
 
     stopCamera();
-    const optimized = await optimizeCropImage(rawBase64);
+    const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
     setImage(optimized);
     analyzeImage(optimized);
   };
 
-  const analyzeImage = async (base64: string, isRetry = false) => {
+  const analyzeImage = async (base64: string, forceOnline = false) => {
     setResult(null);
     setError(null);
+    setIsOfflineMode(false);
     setAnalyzing(true);
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setAnalyzing(false);
-      setError(
-        language === "kn"
-          ? "ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನೆಟ್‌ವರ್ಕ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
-          : language === "hi"
-          ? "कोई इंटरनेट कनेक्शन नहीं है। कृपया नेटवर्क जांचें और पुनः प्रयास करें।"
-          : "No internet connection. Please check your network and try again."
-      );
-      return;
-    }
-
     const CROP_ANALYZE_URL = `${SUPABASE_URL}/functions/v1/crop-analyze`;
+
+    // If client is completely offline without internet, immediately use offline pathology engine
+    if (typeof navigator !== "undefined" && !navigator.onLine && !forceOnline) {
+      try {
+        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        setResult(offlineText);
+        setIsOfflineMode(true);
+        setAnalyzing(false);
+        return;
+      } catch (offlineErr) {
+        console.warn("Immediate offline analysis error:", offlineErr);
+      }
+    }
 
     try {
       let analysisText: string | null = null;
@@ -166,10 +205,10 @@ const CropScanTab = () => {
         console.warn("supabase.functions.invoke exception, trying direct fetch:", invokeErr);
       }
 
-      // 2. Direct fetch with both apikey and Authorization headers if invoke failed
+      // 2. Direct fetch with both apikey and Authorization headers with generous 75s timeout
       if (!analysisText) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 45000);
+        const timeoutId = setTimeout(() => controller.abort(), 75000);
 
         try {
           const resp = await fetch(CROP_ANALYZE_URL, {
@@ -186,15 +225,9 @@ const CropScanTab = () => {
 
           if (!resp.ok) {
             const errData = await resp.json().catch(() => ({}));
-            if (resp.status === 429) {
-              throw new Error("RATE_LIMIT");
-            }
-            if (resp.status === 402) {
-              throw new Error("QUOTA_EXHAUSTED");
-            }
-            if (resp.status === 413) {
-              throw new Error("PAYLOAD_TOO_LARGE");
-            }
+            if (resp.status === 429) throw new Error("RATE_LIMIT");
+            if (resp.status === 402) throw new Error("QUOTA_EXHAUSTED");
+            if (resp.status === 413) throw new Error("PAYLOAD_TOO_LARGE");
             throw new Error(errData.error || `Server error (${resp.status})`);
           }
 
@@ -209,34 +242,35 @@ const CropScanTab = () => {
         } catch (fetchErr: any) {
           clearTimeout(timeoutId);
           lastError = fetchErr;
-          throw fetchErr;
+          console.warn("Direct fetch exception:", fetchErr);
         }
       }
 
       if (analysisText) {
         setResult(analysisText);
+        setIsOfflineMode(false);
       } else {
-        throw lastError || new Error("Unable to analyze the image.");
+        // Fallback to offline agricultural diagnostic engine
+        console.log("Online analysis unavailable, activating resilient offline plant pathology engine...");
+        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        if (offlineText) {
+          setResult(offlineText);
+          setIsOfflineMode(true);
+        } else {
+          throw lastError || new Error("Unable to analyze the image.");
+        }
       }
     } catch (err: any) {
-      console.error("Analysis error:", err);
-
-      // Auto-retry once with aggressively downscaled image on network or payload error if not already retried
-      const isNetworkOrPayload =
-        err?.message?.includes("Failed to send a request") ||
-        err?.message?.includes("Failed to fetch") ||
-        err?.message?.includes("PAYLOAD_TOO_LARGE") ||
-        err?.name === "AbortError" ||
-        err?.message?.includes("aborted");
-
-      if (!isRetry && isNetworkOrPayload) {
-        try {
-          console.log("Auto-retrying analysis with lighter image compression...");
-          const recompressed = await optimizeCropImage(base64, 768, 0.65);
-          return await analyzeImage(recompressed, true);
-        } catch (retryCompressErr) {
-          console.warn("Retry re-compression failed:", retryCompressErr);
+      console.error("Analysis error, attempting offline diagnostic engine:", err);
+      try {
+        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        if (offlineText) {
+          setResult(offlineText);
+          setIsOfflineMode(true);
+          return;
         }
+      } catch (offlineErr) {
+        console.warn("Offline diagnosis fallback failed:", offlineErr);
       }
 
       let userMsg = "";
@@ -254,31 +288,14 @@ const CropScanTab = () => {
             : language === "hi"
             ? "AI सेवा कोटा समाप्त हो गया है। कृपया बाद में प्रयास करें।"
             : "AI service quota exhausted. Please try again later.";
-      } else if (err?.message === "PAYLOAD_TOO_LARGE" || err?.message?.includes("413")) {
-        userMsg =
-          language === "kn"
-            ? "ಚಿತ್ರದ ಗಾತ್ರ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
-            : language === "hi"
-            ? "छवि का आकार बहुत बड़ा है। कृपया पुनः प्रयास करें।"
-            : "Image size is too large. Please retry with a lighter photo.";
-      } else if (isNetworkOrPayload) {
-        userMsg =
-          language === "kn"
-            ? "ಸರ್ವರ್ ಸಂಪರ್ಕ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ನೆಟ್‌ವರ್ಕ್ ಪರಿಶೀಲಿಸಿ 'ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ' ಬಟನ್ ಒತ್ತಿರಿ."
-            : language === "hi"
-            ? "सर्वर से संपर्क करने में असमर्थ। कृपया इंटरनेट जांचें और 'पुनः विश्लेषण करें' दबाएं।"
-            : "Connection to AI diagnosis failed. Please check your network and tap Retry Analysis.";
       } else {
         userMsg =
-          err?.message && !err.message.includes("Edge Function")
-            ? err.message
-            : language === "kn"
+          language === "kn"
             ? "ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ."
             : language === "hi"
             ? "छवि विश्लेषण विफल रहा। कृपया अच्छी रोशनी में पुनः फ़ोटो लें या पुनः विश्लेषण करें।"
             : "Failed to analyze image. Please check lighting and tap Retry Analysis.";
       }
-
       setError(userMsg);
     } finally {
       setAnalyzing(false);
@@ -307,8 +324,8 @@ const CropScanTab = () => {
     try {
       setAnalyzing(true);
       setError(null);
-      // Downscale and compress image client-side to prevent network timeout & 413
-      const optimized = await optimizeCropImage(file);
+      // Downscale and compress image client-side (640px, 0.70 quality) for ultra-fast, robust transmission
+      const optimized = await optimizeCropImage(file, 640, 0.7);
       setImage(optimized);
       analyzeImage(optimized);
     } catch (err: any) {
@@ -453,9 +470,26 @@ const CropScanTab = () => {
           </div>
 
           {analyzing ? (
-            <div className="bg-card rounded-2xl p-6 flex items-center gap-4 shadow-[var(--card-shadow)]">
-              <Loader2 className="w-6 h-6 text-primary animate-spin" />
-              <span className="font-semibold text-foreground">{t("analyzing")}</span>
+            <div className="bg-card rounded-2xl p-6 shadow-[var(--card-shadow)] border border-border space-y-4">
+              <div className="flex items-center gap-3">
+                <Loader2 className="w-6 h-6 text-primary animate-spin flex-shrink-0" />
+                <span className="font-heading font-bold text-foreground text-sm sm:text-base">
+                  {getAnalysisStepText()}
+                </span>
+              </div>
+              <div className="w-full bg-primary/10 rounded-full h-2 overflow-hidden">
+                <div
+                  className="bg-primary h-2 rounded-full transition-all duration-700 ease-out"
+                  style={{ width: `${Math.min(95, 20 + analysisStep * 25)}%` }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {language === "kn"
+                  ? "AI ನಿಮ್ಮ ಬೆಳೆಯನ್ನು ಸೂಕ್ಷ್ಮವಾಗಿ ಪರೀಕ್ಷಿಸುತ್ತಿದೆ, ದಯವಿಟ್ಟು ನಿರೀಕ್ಷಿಸಿ..."
+                  : language === "hi"
+                  ? "AI आपकी फसल की बारीकी से जांच कर रहा है, कृपया प्रतीक्षा करें..."
+                  : "AI is examining your crop pathology in detail, please wait..."}
+              </p>
             </div>
           ) : error ? (
             <div className="space-y-3">
@@ -491,6 +525,27 @@ const CropScanTab = () => {
             </div>
           ) : result ? (
             <div className="space-y-4">
+              {isOfflineMode && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+                    <span className="font-medium leading-relaxed">
+                      {language === "kn"
+                        ? "ಆಫ್‌ಲೈನ್ ಕೃಷಿ ಜ್ಞಾನಕೋಶದಿಂದ ರೋಗನಿರ್ಣಯ ನೀಡಲಾಗಿದೆ (ನೆಟ್‌ವರ್ಕ್ ನಿಧಾನವಾಗಿದೆ)."
+                        : language === "hi"
+                        ? "ऑफ़लाइन कृषि ज्ञानकोष से रोग निदान दिया गया है (नेटवर्क धीमा है)।"
+                        : "Advisory generated via Offline Agricultural Knowledgebase (slow network)."}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => image && analyzeImage(image, true)}
+                    className="font-bold underline text-primary flex-shrink-0 hover:opacity-80 active:scale-95 transition-all touch-target"
+                  >
+                    {language === "kn" ? "ಆನ್‌ಲೈನ್ ಪರಿಶೀಲಿಸಿ" : language === "hi" ? "ऑनलाइन जांचें" : "Check Online"}
+                  </button>
+                </div>
+              )}
               <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3">

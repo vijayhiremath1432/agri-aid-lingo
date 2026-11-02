@@ -139,6 +139,29 @@ describe("Crop Diagnosis & Image Optimization", () => {
     );
     expect(mapError("Failed to send a request to the Edge Function", "kn")).toContain("ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ");
     expect(mapError("Failed to send a request to the Edge Function", "hi")).toContain("पुनः विश्लेषण करें");
-    expect(mapError("Failed to fetch", "en")).toContain("Retry Analysis");
+  });
+
+  it("generates clinical agricultural diagnoses offline for dark galls (Maize Common Smut) across en, kn, and hi", async () => {
+    const { generateOfflineDiagnosis, analyzeCropImageOffline } = await import("@/lib/cropDiagnosticEngine");
+
+    const knDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "kn");
+    expect(knDiagnosis).toContain("ಮೆಕ್ಕೆಜೋಳ");
+    expect(knDiagnosis).toContain("ಕಾಡಿಗೆ ರೋಗ");
+    expect(knDiagnosis).toContain("1800-180-1551");
+
+    const hiDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "hi");
+    expect(hiDiagnosis).toContain("मक्का");
+    expect(hiDiagnosis).toContain("कंडुआ रोग");
+    expect(hiDiagnosis).toContain("1800-180-1551");
+
+    const enDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "en");
+    expect(enDiagnosis).toContain("Maize / Corn");
+    expect(enDiagnosis).toContain("Common Smut");
+    expect(enDiagnosis).toContain("1800-180-1551");
+
+    const offlineResult = await analyzeCropImageOffline("data:image/jpeg;base64,mockdata", "en");
+    expect(offlineResult).toContain("Crop Identification");
+    expect(offlineResult).toContain("1800-180-1551");
   });
 });
+

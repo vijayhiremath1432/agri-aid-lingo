@@ -253,5 +253,81 @@ describe("Crop Diagnosis & Image Optimization", () => {
     expect(hiSugarcane).toContain("लाल सड़न रोग");
     expect(hiSugarcane).toContain("1800-180-1551");
   });
+
+  it("correctly identifies Wheat Yellow / Stripe Rust across en, kn, and hi", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    // English
+    const enWheat = generateOfflineDiagnosis({}, "en", "wheat");
+    expect(enWheat).toContain("Wheat");
+    expect(enWheat).toContain("Yellow Rust");
+    expect(enWheat).toContain("Puccinia striiformis");
+    expect(enWheat).toContain("Propiconazole");
+    expect(enWheat).toContain("1800-180-1551");
+
+    // Kannada
+    const knWheat = generateOfflineDiagnosis({}, "kn", "wheat");
+    expect(knWheat).toContain("ಗೋಧಿ");
+    expect(knWheat).toContain("ಹಳದಿ ರಸ್ಟ್");
+    expect(knWheat).toContain("ಪ್ರೊಪಿಕೊನಾಜೋಲ್");
+    expect(knWheat).toContain("1800-180-1551");
+
+    // Hindi
+    const hiWheat = generateOfflineDiagnosis({}, "hi", "wheat");
+    expect(hiWheat).toContain("गेहूं");
+    expect(hiWheat).toContain("पीला रतुआ");
+    expect(hiWheat).toContain("प्रोपिकोनाजोल");
+    expect(hiWheat).toContain("1800-180-1551");
+  });
+
+  it("provides comprehensive trilingual advisories for Cotton and Chilli", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    // Cotton in Kannada & Hindi
+    const knCotton = generateOfflineDiagnosis({}, "kn", "cotton");
+    expect(knCotton).toContain("ಹತ್ತಿ");
+    expect(knCotton).toContain("ರಸಹೀರುವ ಕೀಟಗಳು");
+    expect(knCotton).toContain("1800-180-1551");
+
+    const hiCotton = generateOfflineDiagnosis({}, "hi", "cotton");
+    expect(hiCotton).toContain("कपास");
+    expect(hiCotton).toContain("रस चूसक कीट");
+    expect(hiCotton).toContain("1800-180-1551");
+
+    // Chilli in Kannada & Hindi
+    const knChilli = generateOfflineDiagnosis({}, "kn", "chilli");
+    expect(knChilli).toContain("ಮೆಣಸಿನಕಾಯಿ");
+    expect(knChilli).toContain("ಎಲೆ ಮುದುರು ರೋಗ");
+    expect(knChilli).toContain("1800-180-1551");
+
+    const hiChilli = generateOfflineDiagnosis({}, "hi", "chilli");
+    expect(hiChilli).toContain("मिर्च");
+    expect(hiChilli).toContain("पर्ण कुंचन");
+    expect(hiChilli).toContain("1800-180-1551");
+  });
+
+  it("never falsely diagnoses generic green foliage or soil as Paddy Sheath Blight in auto mode", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    // General crop with leaf spots in field soil
+    const generalDiagnosis = generateOfflineDiagnosis(
+      { hasVerticalStalks: true, hasLeafSpots: true, detectedCrop: "general" },
+      "en",
+      "auto"
+    );
+    expect(generalDiagnosis).not.toContain("Rice Sheath Blight");
+    expect(generalDiagnosis).not.toContain("Rhizoctonia solani");
+    expect(generalDiagnosis).toContain("Agricultural Crop");
+    expect(generalDiagnosis).toContain("1800-180-1551");
+
+    // Healthy crop
+    const healthyDiagnosis = generateOfflineDiagnosis(
+      { isHealthyGreen: true, detectedCrop: "auto" },
+      "en",
+      "auto"
+    );
+    expect(healthyDiagnosis).not.toContain("Rice Sheath Blight");
+    expect(healthyDiagnosis).toContain("Healthy");
+  });
 });
 

@@ -95,8 +95,8 @@ const CropScanTab = () => {
       if (photo.base64String) {
         const mime = photo.format ? `image/${photo.format}` : "image/jpeg";
         const rawBase64 = `data:${mime};base64,${photo.base64String}`;
-        // Automatically optimize/compress image to lightweight size (512px, quality 0.68)
-        const optimized = await optimizeCropImage(rawBase64, 512, 0.68);
+        // Automatically optimize/compress image to lightweight size (800px, quality 0.75)
+        const optimized = await optimizeCropImage(rawBase64, 800, 0.75);
         setImage(optimized);
         analyzeImage(optimized, false, selectedCrop);
       }
@@ -165,7 +165,7 @@ const CropScanTab = () => {
     const rawBase64 = canvas.toDataURL("image/jpeg", 0.85);
 
     stopCamera();
-    const optimized = await optimizeCropImage(rawBase64, 512, 0.68);
+    const optimized = await optimizeCropImage(rawBase64, 800, 0.75);
     setImage(optimized);
     analyzeImage(optimized, false, selectedCrop);
   };
@@ -181,31 +181,17 @@ const CropScanTab = () => {
     setAnalyzing(true);
 
     const CROP_ANALYZE_URL = `${SUPABASE_URL}/functions/v1/crop-analyze`;
-
-    // If client is completely offline without internet, immediately use offline pathology engine
-    if (typeof navigator !== "undefined" && !navigator.onLine && !forceOnline) {
-      try {
-        const offlineText = await analyzeCropImageOffline(
-          base64,
-          (language as "en" | "hi" | "kn") || "en",
-          activeCrop
-        );
-        setResult(offlineText);
-        setIsOfflineMode(true);
-        setAnalyzing(false);
-        return;
-      } catch (offlineErr) {
-        console.warn("Immediate offline analysis error:", offlineErr);
-      }
-    }
+    const isClientOffline = typeof navigator !== "undefined" && !navigator.onLine && !forceOnline;
 
     try {
       let analysisText: string | null = null;
       let lastError: any = null;
 
       // 1. Direct fetch with both apikey and Authorization headers (fastest & most reliable)
+      // If client flagged offline, use 3.5s probe to check if connection works, else 30s
+      const timeoutMs = isClientOffline ? 3500 : 30000;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 40000);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
         const resp = await fetch(CROP_ANALYZE_URL, {
@@ -238,7 +224,7 @@ const CropScanTab = () => {
       } catch (fetchErr: any) {
         clearTimeout(timeoutId);
         lastError = fetchErr;
-        console.warn("Direct fetch exception, trying supabase invoke backup:", fetchErr);
+        console.warn("Direct fetch exception, trying backup:", fetchErr);
       }
 
       // 2. Backup attempt via supabase.functions.invoke
@@ -349,8 +335,8 @@ const CropScanTab = () => {
     try {
       setAnalyzing(true);
       setError(null);
-      // Downscale and compress image client-side (512px, 0.68 quality) for ultra-fast, robust transmission
-      const optimized = await optimizeCropImage(file, 512, 0.68);
+      // Downscale and compress image client-side (800px, 0.75 quality) for crisp pathology & fast transmission
+      const optimized = await optimizeCropImage(file, 800, 0.75);
       setImage(optimized);
       analyzeImage(optimized, false, selectedCrop);
     } catch (err: any) {
@@ -618,7 +604,7 @@ const CropScanTab = () => {
                   </span>
                 </div>
                 <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
-                  {CROPS.filter((c) => c.id !== "auto").map((c) => {
+                  {CROPS.map((c) => {
                     const isSelected = selectedCrop === c.id;
                     const name = language === "kn" ? c.nameKn : language === "hi" ? c.nameHi : c.nameEn;
                     return (

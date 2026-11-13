@@ -55,7 +55,9 @@ serve(async (req: any) => {
       kn: "Respond in Kannada (ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರಿಸಿ).",
     };
 
-    const cropContext = cropHint && cropHint !== "auto" ? `The farmer indicates this crop is "${cropHint}". Focus diagnosis and pathology on this crop.` : "";
+    const cropContext = cropHint && cropHint !== "auto" 
+      ? `The farmer has specifically specified this crop is "${cropHint}". You MUST identify and evaluate the image specifically within the context of ${cropHint} (e.g. Sugarcane, Paddy/Rice, Maize, Tomato, Cotton, Chilli, Wheat). Identify pathology, pests, or diseases specific to ${cropHint} (such as Sugarcane Red Rot Colletotrichum falcatum for sugarcane, Rice Sheath Blight for paddy, Common Smut for maize, Early Blight for tomato, Sucking Pests for cotton/chilli, Yellow Rust for wheat). Do not misclassify it as an unrelated crop.` 
+      : `If the crop is not explicitly specified, carefully inspect the leaf morphology, venation, stalk, and fruit characteristics to identify the exact crop species before diagnosing.`;
 
     const systemPrompt = `You are an expert agricultural plant pathologist and crop doctor assisting Indian farmers through the Raita Mitra mobile app.
 ${cropContext}

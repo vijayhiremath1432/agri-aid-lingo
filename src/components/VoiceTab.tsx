@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
 import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
+import { getOfflineFarmerAdvisory } from "@/lib/farmerAdvisoryEngine";
 
 const CHAT_URL = `${SUPABASE_URL}/functions/v1/farmer-chat`;
 
@@ -14,6 +15,7 @@ const VoiceTab = () => {
   const [response, setResponse] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isOfflineAdvisory, setIsOfflineAdvisory] = useState(false);
   const [typedQuestion, setTypedQuestion] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [displayedPrompt, setDisplayedPrompt] = useState<string>("");
@@ -67,46 +69,29 @@ const VoiceTab = () => {
   const getAIResponse = async (text: string) => {
     if (!text.trim()) return;
 
+    setIsLoading(true);
+    setResponse("");
+    setIsOfflineAdvisory(false);
+    let fullResponse = "";
+
+    // 1. If device is completely offline, immediately provide offline agricultural advisory
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setResponse(
-        language === "kn"
-          ? "⚠️ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನೆಟ್‌ವರ್ಕ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
-          : language === "hi"
-            ? "⚠️ कोई इंटरनेट कनेक्शन नहीं है। कृपया नेटवर्क जांचें और पुनः प्रयास करें।"
-            : "⚠️ No internet connection. Please check your network and try again."
-      );
+      const offlineAnswer = getOfflineFarmerAdvisory(text, (language as "en" | "hi" | "kn") || "en");
+      setResponse(offlineAnswer);
+      setIsOfflineAdvisory(true);
+      setIsLoading(false);
+      speakText(offlineAnswer);
       return;
     }
 
-    setIsLoading(true);
-    setResponse("");
-    let fullResponse = "";
-
     try {
+      // 2. Try online streaming fetch with a reasonable 20-second timeout controller
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 20000);
+
       let bodyStream: ReadableStream<Uint8Array> | null = null;
 
-      // 1. Try supabase.functions.invoke first (handles apikey, authorization, credentials, and CORS natively)
       try {
-        const { data, error: fnError } = await supabase.functions.invoke("farmer-chat", {
-          body: {
-            messages: [{ role: "user", content: text }],
-            language,
-          },
-        });
-
-        if (!fnError && data) {
-          if (typeof (data as any).getReader === "function") {
-            bodyStream = data as ReadableStream<Uint8Array>;
-          } else if (data.body && typeof data.body.getReader === "function") {
-            bodyStream = data.body as ReadableStream<Uint8Array>;
-          }
-        }
-      } catch (invokeErr) {
-        console.warn("supabase.functions.invoke fallback to direct fetch:", invokeErr);
-      }
-
-      // 2. Direct fetch with both apikey and Authorization headers if invoke did not yield a stream
-      if (!bodyStream) {
         const resp = await fetch(CHAT_URL, {
           method: "POST",
           headers: {
@@ -117,73 +102,99 @@ const VoiceTab = () => {
           body: JSON.stringify({
             messages: [{ role: "user", content: text }],
             language,
+            stream: true,
           }),
+          signal: controller.signal,
         });
 
-        if (!resp.ok) {
-          if (resp.status === 429) {
-            throw new Error("AI rate limit reached. Please wait a moment and try again.");
-          }
-          if (resp.status === 402) {
-            throw new Error("AI service quota reached. Please try again later.");
-          }
-          throw new Error(`Server error (${resp.status})`);
+        clearTimeout(timeoutId);
+
+        if (resp.ok && resp.body) {
+          bodyStream = resp.body;
+        } else if (resp.status === 429) {
+          throw new Error("RATE_LIMIT");
+        } else if (resp.status === 402) {
+          throw new Error("QUOTA");
         }
-        if (!resp.body) throw new Error("No response body received");
-        bodyStream = resp.body;
+      } catch (fetchErr: any) {
+        clearTimeout(timeoutId);
+        console.warn("Direct stream fetch error:", fetchErr);
       }
 
-      const reader = bodyStream.getReader();
-      const decoder = new TextDecoder();
-      let textBuffer = "";
+      // If streaming response was received:
+      if (bodyStream) {
+        const reader = bodyStream.getReader();
+        const decoder = new TextDecoder();
+        let textBuffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        textBuffer += decoder.decode(value, { stream: true });
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          textBuffer += decoder.decode(value, { stream: true });
 
-        let newlineIndex: number;
-        while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
-          let line = textBuffer.slice(0, newlineIndex);
-          textBuffer = textBuffer.slice(newlineIndex + 1);
-          if (line.endsWith("\r")) line = line.slice(0, -1);
-          if (!line.startsWith("data: ")) continue;
-          const jsonStr = line.slice(6).trim();
-          if (jsonStr === "[DONE]") break;
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content;
-            if (content) {
-              fullResponse += content;
-              setResponse(fullResponse);
-            }
-          } catch { }
+          let newlineIndex: number;
+          while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
+            let line = textBuffer.slice(0, newlineIndex);
+            textBuffer = textBuffer.slice(newlineIndex + 1);
+            if (line.endsWith("\r")) line = line.slice(0, -1);
+            if (!line.startsWith("data: ")) continue;
+            const jsonStr = line.slice(6).trim();
+            if (jsonStr === "[DONE]") break;
+            try {
+              const parsed = JSON.parse(jsonStr);
+              const content = parsed.choices?.[0]?.delta?.content;
+              if (content) {
+                fullResponse += content;
+                setResponse(fullResponse);
+              }
+            } catch { }
+          }
         }
       }
 
+      // 3. If streaming didn't produce fullResponse, try native supabase.functions.invoke non-streaming JSON
+      if (!fullResponse) {
+        try {
+          const { data, error: fnError } = await supabase.functions.invoke("farmer-chat", {
+            headers: {
+              apikey: SUPABASE_PUBLISHABLE_KEY,
+            },
+            body: {
+              messages: [{ role: "user", content: text }],
+              language,
+              stream: false,
+            },
+          });
+
+          if (!fnError && data?.reply) {
+            fullResponse = data.reply;
+            setResponse(fullResponse);
+          }
+        } catch (invokeErr) {
+          console.warn("supabase.functions.invoke error:", invokeErr);
+        }
+      }
+
+      // 4. If online response was received, speak it
       if (fullResponse) {
         speakText(fullResponse);
-      } else {
-        throw new Error(
-          language === "kn"
-            ? "ಯಾವುದೇ ಪ್ರತಿಕ್ರಿಯೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
-            : language === "hi"
-            ? "कोई प्रतिक्रिया नहीं मिली। कृपया पुनः प्रयास करें।"
-            : "No response received. Please try again."
-        );
+        return;
       }
+
+      // 5. If neither streaming nor invoke produced a response, engage offline advisory engine
+      console.log("Engaging offline agricultural advisory engine for query:", text);
+      const offlineAnswer = getOfflineFarmerAdvisory(text, (language as "en" | "hi" | "kn") || "en");
+      fullResponse = offlineAnswer;
+      setResponse(fullResponse);
+      setIsOfflineAdvisory(true);
+      speakText(fullResponse);
     } catch (e: any) {
-      if (!fullResponse) {
-        const errorMsg =
-          e?.message === "Failed to fetch"
-            ? language === "kn"
-              ? "⚠️ ನೆಟ್‌ವರ್ಕ್ ದೋಷ: ಸರ್ವರ್ ಸಂಪರ್ಕ ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ."
-              : language === "hi"
-              ? "⚠️ नेटवर्क त्रुटि: सर्वर से कनेक्ट नहीं हो सका। कृपया अपना इंटरनेट जांचें।"
-              : "⚠️ Network connection error. Unable to connect to advisory service. Please check your internet connection."
-            : `⚠️ ${e?.message || "Something went wrong"}`;
-        setResponse(errorMsg);
-      }
+      console.warn("Voice assistant exception, providing offline agricultural advisory fallback:", e);
+      const offlineAnswer = getOfflineFarmerAdvisory(text, (language as "en" | "hi" | "kn") || "en");
+      fullResponse = offlineAnswer;
+      setResponse(fullResponse);
+      setIsOfflineAdvisory(true);
+      speakText(offlineAnswer);
     } finally {
       setIsLoading(false);
     }
@@ -314,7 +325,11 @@ const VoiceTab = () => {
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <Volume2 className="w-4 h-4 text-primary" />
-              <span className="text-sm font-semibold text-primary">AI Response</span>
+              <span className="text-sm font-semibold text-primary">
+                {isOfflineAdvisory
+                  ? (language === "kn" ? "ರೈತ ಮಿತ್ರ ಕೃಷಿ ಸಲಹೆ (ಆಫ್‌ಲೈನ್)" : language === "hi" ? "रैथा मित्र कृषि सलाह (ऑफ़लाइन)" : "AI Advisory (Offline Knowledgebase)")
+                  : "AI Response"}
+              </span>
             </div>
             {isSpeaking && (
               <button

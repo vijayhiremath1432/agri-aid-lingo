@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
 import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
+import { getOfflineFarmerAdvisory } from "@/lib/farmerAdvisoryEngine";
 
 interface Message {
   id: string;
@@ -179,11 +180,14 @@ const HelplineTab = () => {
     try {
       await streamChat(allMsgs);
     } catch (e: any) {
-      console.error("Chat error:", e);
+      console.warn("Chat online error, using offline advisory fallback:", e);
+      const offlineReply = getOfflineFarmerAdvisory(msg, (language as "en" | "hi" | "kn") || "en");
+      const fallbackId = (Date.now() + 1).toString();
       setMessages((prev) => [
         ...prev,
-        { id: (Date.now() + 1).toString(), role: "assistant", content: `⚠️ ${e.message || "Something went wrong."}` },
+        { id: fallbackId, role: "assistant", content: offlineReply },
       ]);
+      speakText(offlineReply, fallbackId);
     } finally {
       setIsLoading(false);
     }

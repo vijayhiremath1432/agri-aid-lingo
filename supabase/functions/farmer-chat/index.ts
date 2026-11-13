@@ -91,6 +91,8 @@ Rules:
 - Use regional measurements (acre, gunta, bigha, quintal, kg) relevant to Indian farming.
 - Be deeply respectful, encouraging, and empathetic to farmers.`;
 
+    const shouldStream = body.stream !== false;
+
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -103,7 +105,7 @@ Rules:
           { role: "system", content: systemPrompt },
           ...sanitizedMessages,
         ],
-        stream: true,
+        stream: shouldStream,
       }),
     });
 
@@ -122,6 +124,14 @@ Rules:
       console.error("AI gateway error:", response.status, t);
       return new Response(JSON.stringify({ error: "AI service error" }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (!shouldStream) {
+      const data = await response.json();
+      const reply = data.choices?.[0]?.message?.content || "";
+      return new Response(JSON.stringify({ reply }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 

@@ -200,7 +200,7 @@ describe("Crop Diagnosis & Image Optimization", () => {
     expect(hiPaddy).toContain("1800-180-1551");
   });
 
-  it("supports explicit cropOverride selector for Tomato, Maize, Cotton, and Paddy", async () => {
+  it("supports explicit cropOverride selector for Tomato, Maize, Cotton, Paddy, and Sugarcane", async () => {
     const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
 
     const tomatoResult = generateOfflineDiagnosis({ hasYellowBlight: true }, "en", "tomato");
@@ -215,6 +215,43 @@ describe("Crop Diagnosis & Image Optimization", () => {
 
     const paddyResult = generateOfflineDiagnosis({}, "en", "paddy");
     expect(paddyResult).toContain("Paddy / Rice");
+
+    const sugarcaneResult = generateOfflineDiagnosis({}, "en", "sugarcane");
+    expect(sugarcaneResult).toContain("Sugarcane");
+    expect(sugarcaneResult).toContain("Red Rot");
+  });
+
+  it("correctly identifies Sugarcane Red Rot when red pith is detected in stalk across en, kn, and hi", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    // English
+    const enSugarcane = generateOfflineDiagnosis(
+      { hasRedPithOrRot: true, detectedCrop: "sugarcane" },
+      "en"
+    );
+    expect(enSugarcane).toContain("Sugarcane");
+    expect(enSugarcane).toContain("Red Rot");
+    expect(enSugarcane).toContain("Colletotrichum falcatum");
+    expect(enSugarcane).toContain("Carbendazim");
+    expect(enSugarcane).toContain("1800-180-1551");
+
+    // Kannada
+    const knSugarcane = generateOfflineDiagnosis(
+      { hasRedPithOrRot: true, detectedCrop: "sugarcane" },
+      "kn"
+    );
+    expect(knSugarcane).toContain("ಕಬ್ಬು");
+    expect(knSugarcane).toContain("ಕೆಂಪು ಕೊಳೆ ರೋಗ");
+    expect(knSugarcane).toContain("1800-180-1551");
+
+    // Hindi
+    const hiSugarcane = generateOfflineDiagnosis(
+      { hasRedPithOrRot: true, detectedCrop: "sugarcane" },
+      "hi"
+    );
+    expect(hiSugarcane).toContain("गन्ना");
+    expect(hiSugarcane).toContain("लाल सड़न रोग");
+    expect(hiSugarcane).toContain("1800-180-1551");
   });
 });
 

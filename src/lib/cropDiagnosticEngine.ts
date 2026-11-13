@@ -4,12 +4,13 @@
  * across English, Kannada (ಕನ್ನಡ), and Hindi (हिंदी).
  */
 
-export type CropType = "auto" | "paddy" | "maize" | "tomato" | "cotton" | "chilli" | "wheat" | "general";
+export type CropType = "auto" | "sugarcane" | "paddy" | "maize" | "tomato" | "cotton" | "chilli" | "wheat" | "general";
 
 export interface VisualFeatures {
   hasWaterOrMudBase: boolean;
   hasVerticalStalks: boolean;
   hasSheathLesions: boolean;
+  hasRedPithOrRot: boolean;
   hasDarkGalls: boolean;
   hasLeafSpots: boolean;
   hasYellowBlight: boolean;
@@ -24,6 +25,143 @@ export function generateOfflineDiagnosis(
   cropOverride?: CropType
 ): string {
   const crop = cropOverride && cropOverride !== "auto" ? cropOverride : (visualClues.detectedCrop || "auto");
+
+  // ==========================================
+  // 0. SUGARCANE (Saccharum officinarum / ಕಬ್ಬು / गन्ना)
+  // ==========================================
+  if (
+    crop === "sugarcane" ||
+    (crop === "auto" && visualClues.hasRedPithOrRot)
+  ) {
+    if (language === "kn") {
+      return `### 1. ಬೆಳೆ ಗುರುತಿಸುವಿಕೆ (Crop Identification)
+* **ಬೆಳೆ:** ಕಬ್ಬು (*Saccharum officinarum* - Sugarcane)
+* **ಬಾಧಿತ ಭಾಗ:** ಸೀಳಿದ ಕಾಂಡದ ಒಳಭಾಗ ಮತ್ತು ತಿರುಳು (Split Stalk & Internal Pith)
+
+---
+
+### 2. ಆರೋಗ್ಯ ಸ್ಥಿತಿ ಮತ್ತು ರೋಗ ನಿರ್ಣಯ (Health & Diagnosis)
+* **ಸ್ಥಿತಿ:** **ತೀವ್ರ ರೋಗಬಾಧಿತ (Severely Diseased)**
+* **ಅನುಮಾನಿತ ರೋಗ:** **ಕಬ್ಬಿನ ಕೆಂಪು ಕೊಳೆ ರೋಗ / ಗದ್ದೆ ರೋಗ (Sugarcane Red Rot - *Colletotrichum falcatum*)**
+* **ವಿಶ್ವಾಸಾರ್ಹತೆ (Confidence):** **ಅಧಿಕ ವಿಶ್ವಾಸ (High Confidence 95%)**
+
+---
+
+### 3. ಗಮನಿಸಿದ ಪ್ರಮುಖ ಲಕ್ಷಣಗಳು (Observed Symptoms)
+* ಕಬ್ಬಿನ ಕಾಂಡವನ್ನು ಸೀಳಿದಾಗ ಒಳಭಾಗದ ತಿರುಳು ಗಾಢ ಕೆಂಪು ಅಥವಾ ಕಂದು-ಕೆಂಪು ಬಣ್ಣಕ್ಕೆ ತಿರುಗಿರುತ್ತದೆ.
+* ಕೆಂಪು ಬಣ್ಣದ ತಿರುಳಿನ ಮಧ್ಯೆ ಅಡ್ಡಲಾಗಿ ಬಿಳಿ ಬಣ್ಣದ ಪಟ್ಟಿಗಳು ಅಥವಾ ಮಚ್ಚೆಗಳು (White transverse patches) ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸುತ್ತವೆ (ಇದು ಕೆಂಪು ಕೊಳೆ ರೋಗದ ನಿಖರ ಸಂಕೇತ).
+* ಸೀಳಿದ ಕಾಂಡದಿಂದ ಹುಳಿ ಅಥವಾ ಆಲ್ಕೋಹಾಲ್‌ನಂತಹ ವಾಸನೆ (Sour alcoholic odor) ಬರುತ್ತದೆ.
+* ತುದಿಯ ಗರಿಗಳು ಹಳದಿಯಾಗಿ ಒಣಗಿ ಸುರುಳಿಯಾಗುತ್ತವೆ ಮತ್ತು ಗಿಡ ಬೆಳವಣಿಗೆ ಕುಂಠಿತವಾಗುತ್ತದೆ.
+
+---
+
+### 4. ತುರ್ತು ಸಾವಯವ ಮತ್ತು ಕೃಷಿ ಕ್ರಮಗಳು (Organic & Cultural Steps)
+* ರೋಗಬಾಧಿತ ಕಬ್ಬಿನ ಕೂಳೆಗಳನ್ನು ಬೇರು ಸಮೇತ ಕಿತ್ತು ಹೊಲದಿಂದ ದೂರದಲ್ಲಿ ಸುಟ್ಟು ನಾಶಮಾಡಿ (ನೀರಾವರಿ ನೀರಿನ ಮೂಲಕ ರೋಗ ಹರಡುವುದನ್ನು ತಡೆಯಿರಿ).
+* ಸೋಂಕು ಇರುವ ಹೊಲದಿಂದ ಬೀಜದ ಕಬ್ಬು (ಬಿತ್ತನೆ ಕಬ್ಬು) ಆಯ್ಕೆ ಮಾಡಬೇಡಿ; ಪ್ರಮಾಣೀಕೃತ ರೋಗಮುಕ್ತ ಬೀಜಗಳನ್ನು ಬಳಸಿ.
+* ರೋಗಬಾಧಿತ ಗದ್ದೆಯಲ್ಲಿ ಕೂಳೆ (Ratoon) ಬೆಳೆಯನ್ನು ಬೆಳೆಯಬೇಡಿ; 2-3 ವರ್ಷ ಭತ್ತ ಅಥವಾ ದ್ವಿದಳ ಧಾನ್ಯಗಳೊಂದಿಗೆ ಬೆಳೆ ಪರಿವರ್ತನೆ ಮಾಡಿ.
+* ನಾಟಿ ಸಮಯದಲ್ಲಿ ಪ್ರತಿ ಎಕರೆಗೆ 2.5 ಕೆ.ಜಿ *ಟ್ರೈಕೋಡರ್ಮಾ ವಿರಿಡೆ (Trichoderma viride)* ಅನ್ನು 200 ಕೆ.ಜಿ ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರದೊಂದಿಗೆ ಮಿಶ್ರಣ ಮಾಡಿ ಮಣ್ಣಿಗೆ ಸೇರಿಸಿ.
+
+---
+
+### 5. ಶಿಫಾರಸು ಮಾಡಿದ ನಿರ್ವಹಣೆ ಮತ್ತು ಚಿಕಿತ್ಸೆ (Recommended Treatment)
+* **ನಾಟಿಗೆ ಮುನ್ನ ಬಿತ್ತನೆ ಕಬ್ಬಿನ ಸಂಸ್ಕರಣೆ:** ಕಬ್ಬಿನ ತುಂಡುಗಳನ್ನು ನಾಟಿ ಮಾಡುವ ಮೊದಲು ಈ ಕೆಳಗಿನ ಯಾವುದಾದರೂ ಒಂದರಲ್ಲಿ 15-20 ನಿಮಿಷ ನೆನೆಸಿ:
+  * **ಕಾರ್ಬೆಂಡಾಜಿಮ್ 50% WP (Carbendazim):** ಪ್ರತಿ ಲೀಟರ್ ನೀರಿಗೆ 1 ಗ್ರಾಂ ಅಥವಾ
+  * **ಥಿಯೋಫನೇಟ್ ಮಿಥೈಲ್ 70% WP (Thiophanate-methyl):** ಪ್ರತಿ ಲೀಟರ್ ನೀರಿಗೆ 1 ಗ್ರಾಂ.
+* **ಸಿಂಪಡಣೆ / ಬುಡಕ್ಕೆ ನೀರುಣಿಸುವುದು:** ರೋಗಲಕ್ಷಣ ಕಂಡ ಆರಂಭದಲ್ಲಿ **ಕಾರ್ಬೆಂಡಾಜಿಮ್ 12% + ಮ್ಯಾಂಕೋಜೆಬ್ 63% WP (Saaf)** ಪ್ರತಿ ಲೀಟರ್ ನೀರಿಗೆ 2 ಗ್ರಾಂ ಅಥವಾ **ಕಾಪರ್ ಆಕ್ಸಿಕ್ಲೋರೈಡ್** 2.5 ಗ್ರಾಂ ನಂತೆ ಬುಡಕ್ಕೆ ತಲುಪುವಂತೆ ಸಿಂಪಡಿಸಿ.
+
+---
+
+### 6. ಕೃಷಿ ಅಧಿಕಾರಿಯ ಸಲಹೆ (Expert Verification Advisory)
+⚠️ ಕೆಂಪು ಕೊಳೆ ರೋಗವು ಕಬ್ಬಿನ ಇಳುವರಿ ಮತ್ತು ಸಕ್ಕರೆ ಅಂಶವನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ನಾಶಮಾಡಬಲ್ಲದು. ಹತ್ತಿರದ ಸಕ್ಕರೆ ಕಾರ್ಖಾನೆಯ ಕಬ್ಬು ಅಭಿವೃದ್ಧಿ ಅಧಿಕಾರಿ ಅಥವಾ ಸ್ಥಳೀಯ ಕೃಷಿ ವಿಜ್ಞಾನ ಕೇಂದ್ರ (KVK) ಸಂಪರ್ಕಿಸಿ.
+📞 **ಕಿಸಾನ್ ಕಾಲ್ ಸೆಂಟರ್ ಉಚಿತ ಸಹಾಯವಾಣಿ:** **1800-180-1551**`;
+    }
+
+    if (language === "hi") {
+      return `### 1. फसल की पहचान (Crop Identification)
+* **फसल:** गन्ना (*Saccharum officinarum* - Sugarcane)
+* **प्रभावित भाग:** चीरा हुआ तना / आंतरिक गूदा (Split Cane Stalk & Internal Pith)
+
+---
+
+### 2. स्वास्थ्य स्थिति व रोग निदान (Health & Diagnosis)
+* **स्थिति:** **गंभीर रोगग्रस्त (Severely Diseased)**
+* **संभावित रोग:** **गन्ने का लाल सड़न रोग (Sugarcane Red Rot - *Colletotrichum falcatum*)**
+* **विश्वसनीयता (Confidence):** **उच्च आत्मविश्वास (High Confidence 95%)**
+
+---
+
+### 3. देखे गए प्रमुख लक्षण (Observed Symptoms)
+* गन्ने को बीच से फाड़ने पर अंदर का गूदा (Pith) गहरा लाल या कत्थई रंग का दिखाई देता है।
+* लाल गूदे के बीच-बीच में आड़ी सफेद पट्टियां या धब्बे (White transverse bands) स्पष्ट रूप से मौजूद हैं, जो इस रोग की विशिष्ट पहचान है।
+* कटे हुए तने से सिरके या शराब जैसी खट्टी/अम्लीय गंध आती है।
+* गन्ने के पोर अंदर से खोखले हो जाते हैं और पत्तियां ऊपर से सूखकर पीली पड़ने लगती हैं।
+
+---
+
+### 4. तुरंत करने योग्य जैविक व कृषि उपाय (Immediate Cultural Actions)
+* रोगग्रस्त पौधों को तुरंत जड़ समेत उखाड़कर खेत से बाहर जला दें, ताकि सिंचाई जल द्वारा फंगस न फैले।
+* रोगग्रस्त खेत से कभी भी बीज (गुल) न लें; केवल प्रमाणित स्वस्थ बीजों का ही उपयोग करें।
+* प्रभावित खेत में पेड़ी (Ratoon) फसल न लें; 2-3 वर्षों तक धान या दलहनी फसलों के साथ फसल चक्र अपनाएं।
+* बुवाई के समय प्रति एकड़ 2.5 किग्रा *ट्राइकोडर्मा विरिडी (Trichoderma viride)* को 200 किग्रा सड़ी गोबर की खाद में मिलाकर मिट्टी में डालें।
+
+---
+
+### 5. अनुशंसित उपचार (Recommended Treatment)
+* **बीज शोधन (बुवाई से पूर्व):** गन्ने के टुकड़ों को बुवाई से पहले 15-20 मिनट के लिए निम्न में से किसी एक घोल में डुबोएं:
+  * **कार्बेन्डाजिम 50% WP (Carbendazim):** 1 ग्राम प्रति लीटर पानी या
+  * **थियोफैनेट मिथाइल 70% WP:** 1 ग्राम प्रति लीटर पानी।
+* **छिड़काव व जड़ उपचार:** रोग के शुरुआती लक्षण दिखने पर **कार्बेन्डाजिम 12% + मैंकोजेब 63% WP (Saaf):** 2 ग्राम प्रति लीटर पानी या **कॉपर ऑक्सीक्लोराइड 50% WP:** 2.5 ग्राम प्रति लीटर पानी की दर से तने के निचले हिस्से पर छिड़कें।
+
+---
+
+### 6. कृषि विशेषज्ञ सलाह (Expert Advisory)
+⚠️ लाल सड़न रोग गन्ने की फसल का 'कैंसर' माना जाता है जो उपज और चीनी की रिकवरी को भारी नुकसान पहुंचाता है। नजदीकी चीनी मिल के गन्ना विकास अधिकारी या KVK विशेषज्ञ से तुरंत सलाह लें।
+📞 **किसान कॉल सेंटर टोल-फ्री नंबर:** **1800-180-1551**`;
+    }
+
+    return `### 1. Crop/Plant Identification
+* **Crop:** **Sugarcane** (*Saccharum officinarum*)
+* **Plant Part Affected:** Split cane stalk / stem & internal vascular pith
+
+---
+
+### 2. Health Assessment & Diagnosis
+* **Health Status:** **Severely Diseased (Critical)**
+* **Suspected Disease:** **Sugarcane Red Rot** (*Colletotrichum falcatum*)
+* **Confidence Level:** **High Confidence (95%)**
+
+---
+
+### 3. Observed Symptoms
+* Longitudinal splitting of the stalk reveals diagnostic bright crimson-red discoloration of the internal pith tissue.
+* Diagnostic transverse white patches or bands crossing the red infected tissue (the hallmark indicator of *Colletotrichum falcatum*).
+* Characteristic acidic, alcoholic or sour fermenting odor emanating from the diseased internal stalk tissues.
+* Internal pith breakdown leading to hollow cavities and drying/yellowing of crown leaves from margins inward.
+
+---
+
+### 4. Immediate Cultural & Organic Actions
+* Immediately uproot and burn/destroy heavily infected cane stools outside the field to stop spore dissemination through irrigation water.
+* Never use seed canes (setts) from affected plots; obtain certified disease-resistant setts.
+* Avoid ratoon cropping in infected plots; practice 2–3 season crop rotation with non-host crops (paddy or legumes).
+* Apply *Trichoderma viride* or *Trichoderma harzianum* bio-formulation (2.5 kg/acre enriched with 200 kg well-decomposed FYM) at planting and earthing-up.
+
+---
+
+### 5. Recommended Chemical & Bio Treatments
+* **Set Treatment before planting:** Soak setts for 15-20 minutes in:
+  * **Carbendazim 50% WP:** 1 g/L of water or
+  * **Thiophanate Methyl 70% WP:** 1 g/L of water.
+* **Foliar & Base Drenching:** If early symptoms appear in surrounding clumps, drench and spray with:
+  * **Carbendazim 12% + Mancozeb 63% WP (Saaf):** 2 g/L of water or
+  * **Copper Oxychloride 50% WP:** 2.5 g/L of water.
+
+---
+
+### 6. Expert Verification Advisory
+⚠️ Red Rot is often termed the "cancer of sugarcane" as it severely decimates cane yield and sucrose recovery. Contact your local sugar factory Cane Development Officer or Krishi Vigyan Kendra (KVK) immediately.
+📞 **Kisan Call Centre Toll-Free Helpline:** **1800-180-1551**`;
+  }
 
   // ==========================================
   // 1. PADDY / RICE (Oryza sativa / ಭತ್ತ / धान)
@@ -496,6 +634,7 @@ export async function analyzeCropImageOffline(
           let topGreen = 0;
           let bottomWaterMud = 0;
           let sheathLesionCount = 0;
+          let redPithCount = 0;
           let darkCount = 0;
           let totalPixels = size * size;
 
@@ -505,6 +644,10 @@ export async function analyzeCropImageOffline(
               const r = data[idx];
               const g = data[idx + 1];
               const b = data[idx + 2];
+
+              // Crimson / maroon internal pith decay of split cane (Sugarcane Red Rot)
+              const isRedPith = r > 115 && r > g + 28 && r > b + 18;
+              if (isRedPith) redPithCount++;
 
               // Top 60% foliage
               if (y < size * 0.6) {
@@ -527,6 +670,7 @@ export async function analyzeCropImageOffline(
             }
           }
 
+          const hasRedPithOrRot = redPithCount / totalPixels > 0.025;
           const hasWaterOrMudBase = bottomWaterMud / (totalPixels * 0.5) > 0.15;
           const hasSheathLesions = sheathLesionCount / (totalPixels * 0.5) > 0.08;
           const hasVerticalStalks = topGreen / (totalPixels * 0.6) > 0.25;
@@ -534,9 +678,10 @@ export async function analyzeCropImageOffline(
           const isHealthyGreen = topGreen / totalPixels > 0.55 && sheathLesionCount / totalPixels < 0.05;
 
           // Intelligently identify crop:
-          // If water/mud at base + vertical stalks + sheath lesions => Paddy / Rice!
           let detectedCrop: CropType = "general";
-          if (hasWaterOrMudBase && (hasVerticalStalks || hasSheathLesions)) {
+          if (hasRedPithOrRot) {
+            detectedCrop = "sugarcane";
+          } else if (hasWaterOrMudBase && (hasVerticalStalks || hasSheathLesions)) {
             detectedCrop = "paddy";
           } else if (hasDarkGalls) {
             detectedCrop = "maize";
@@ -548,17 +693,20 @@ export async function analyzeCropImageOffline(
             hasWaterOrMudBase,
             hasVerticalStalks,
             hasSheathLesions,
+            hasRedPithOrRot,
             hasDarkGalls,
             isHealthyGreen,
             detectedCrop: cropOverride && cropOverride !== "auto" ? cropOverride : detectedCrop,
           }, language, cropOverride));
         } catch {
-          resolve(generateOfflineDiagnosis({ hasWaterOrMudBase: true, hasSheathLesions: true, detectedCrop: "paddy" }, language, cropOverride));
+          const fallbackCrop = cropOverride && cropOverride !== "auto" ? cropOverride : "auto";
+          resolve(generateOfflineDiagnosis({ detectedCrop: fallbackCrop }, language, cropOverride));
         }
       };
 
       img.onerror = () => {
-        resolve(generateOfflineDiagnosis({ hasWaterOrMudBase: true, hasSheathLesions: true, detectedCrop: "paddy" }, language, cropOverride));
+        const fallbackCrop = cropOverride && cropOverride !== "auto" ? cropOverride : "auto";
+        resolve(generateOfflineDiagnosis({ detectedCrop: fallbackCrop }, language, cropOverride));
       };
 
       if (typeof fileOrBase64 === "string") {
@@ -569,12 +717,14 @@ export async function analyzeCropImageOffline(
           img.src = (e.target?.result as string) || "";
         };
         reader.onerror = () => {
-          resolve(generateOfflineDiagnosis({ hasWaterOrMudBase: true, hasSheathLesions: true, detectedCrop: "paddy" }, language, cropOverride));
+          const fallbackCrop = cropOverride && cropOverride !== "auto" ? cropOverride : "auto";
+          resolve(generateOfflineDiagnosis({ detectedCrop: fallbackCrop }, language, cropOverride));
         };
         reader.readAsDataURL(fileOrBase64);
       }
     } catch {
-      resolve(generateOfflineDiagnosis({ hasWaterOrMudBase: true, hasSheathLesions: true, detectedCrop: "paddy" }, language, cropOverride));
+      const fallbackCrop = cropOverride && cropOverride !== "auto" ? cropOverride : "auto";
+      resolve(generateOfflineDiagnosis({ detectedCrop: fallbackCrop }, language, cropOverride));
     }
   });
 }

@@ -11,6 +11,7 @@ import { analyzeCropImageOffline, type CropType } from "@/lib/cropDiagnosticEngi
 
 export const CROPS: { id: CropType; nameEn: string; nameKn: string; nameHi: string; icon: string }[] = [
   { id: "auto", nameEn: "Auto-Detect", nameKn: "ಸ್ವಯಂ ಪತ್ತೆ", nameHi: "स्वचालित पहचान", icon: "🔍" },
+  { id: "sugarcane", nameEn: "Sugarcane", nameKn: "ಕಬ್ಬು", nameHi: "गन्ना", icon: "🎋" },
   { id: "paddy", nameEn: "Paddy / Rice", nameKn: "ಭತ್ತ / ಬತ್ತ", nameHi: "धान / चावल", icon: "🌾" },
   { id: "maize", nameEn: "Maize / Corn", nameKn: "ಮೆಕ್ಕೆಜೋಳ", nameHi: "मक्का", icon: "🌽" },
   { id: "tomato", nameEn: "Tomato", nameKn: "ಟೊಮೆಟೊ", nameHi: "टमाटर", icon: "🍅" },
@@ -94,8 +95,8 @@ const CropScanTab = () => {
       if (photo.base64String) {
         const mime = photo.format ? `image/${photo.format}` : "image/jpeg";
         const rawBase64 = `data:${mime};base64,${photo.base64String}`;
-        // Automatically optimize/compress image to lightweight size (640px, quality 0.70)
-        const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
+        // Automatically optimize/compress image to lightweight size (512px, quality 0.68)
+        const optimized = await optimizeCropImage(rawBase64, 512, 0.68);
         setImage(optimized);
         analyzeImage(optimized, false, selectedCrop);
       }
@@ -164,7 +165,7 @@ const CropScanTab = () => {
     const rawBase64 = canvas.toDataURL("image/jpeg", 0.85);
 
     stopCamera();
-    const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
+    const optimized = await optimizeCropImage(rawBase64, 512, 0.68);
     setImage(optimized);
     analyzeImage(optimized, false, selectedCrop);
   };
@@ -202,74 +203,63 @@ const CropScanTab = () => {
       let analysisText: string | null = null;
       let lastError: any = null;
 
-      // 1. Try native supabase.functions.invoke first with apikey header
+      // 1. Direct fetch with both apikey and Authorization headers (fastest & most reliable)
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 40000);
+
       try {
-        const { data, error: fnError } = await supabase.functions.invoke("crop-analyze", {
+        const resp = await fetch(CROP_ANALYZE_URL, {
+          method: "POST",
           headers: {
+            "Content-Type": "application/json",
             apikey: SUPABASE_PUBLISHABLE_KEY,
+            Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
           },
-          body: {
+          body: JSON.stringify({
             imageBase64: base64,
             language,
             cropHint: activeCrop !== "auto" ? activeCrop : undefined,
-          },
+          }),
+          signal: controller.signal,
         });
+        clearTimeout(timeoutId);
 
-        if (!fnError && data?.analysis) {
-          analysisText = data.analysis;
-        } else if (fnError) {
-          lastError = fnError;
-          console.warn("supabase.functions.invoke error, trying direct fetch fallback:", fnError);
-        } else if (data?.error) {
-          throw new Error(data.error);
-        }
-      } catch (invokeErr: any) {
-        lastError = invokeErr;
-        console.warn("supabase.functions.invoke exception, trying direct fetch:", invokeErr);
-      }
-
-      // 2. Direct fetch with both apikey and Authorization headers with generous 75s timeout
-      if (!analysisText) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 75000);
-
-        try {
-          const resp = await fetch(CROP_ANALYZE_URL, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              apikey: SUPABASE_PUBLISHABLE_KEY,
-              Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-            },
-            body: JSON.stringify({
-              imageBase64: base64,
-              language,
-              cropHint: activeCrop !== "auto" ? activeCrop : undefined,
-            }),
-            signal: controller.signal,
-          });
-          clearTimeout(timeoutId);
-
-          if (!resp.ok) {
-            const errData = await resp.json().catch(() => ({}));
-            if (resp.status === 429) throw new Error("RATE_LIMIT");
-            if (resp.status === 402) throw new Error("QUOTA_EXHAUSTED");
-            if (resp.status === 413) throw new Error("PAYLOAD_TOO_LARGE");
-            throw new Error(errData.error || `Server error (${resp.status})`);
-          }
-
-          const data = await resp.json();
+        if (resp.ok) {
+          const data = await resp.json().catch(() => ({}));
           if (data?.analysis) {
             analysisText = data.analysis;
           } else if (data?.error) {
-            throw new Error(data.error);
-          } else {
-            throw new Error("Invalid response from analysis server");
+            console.warn("Direct fetch returned error message:", data.error);
           }
-        } catch (fetchErr: any) {
-          clearTimeout(timeoutId);
-          lastError = fetchErr;
-          console.warn("Direct fetch exception:", fetchErr);
+        } else {
+          const errData = await resp.json().catch(() => ({}));
+          console.warn(`Direct fetch HTTP ${resp.status}:`, errData);
+        }
+      } catch (fetchErr: any) {
+        clearTimeout(timeoutId);
+        lastError = fetchErr;
+        console.warn("Direct fetch exception, trying supabase invoke backup:", fetchErr);
+      }
+
+      // 2. Backup attempt via supabase.functions.invoke
+      if (!analysisText) {
+        try {
+          const { data, error: fnError } = await supabase.functions.invoke("crop-analyze", {
+            headers: {
+              apikey: SUPABASE_PUBLISHABLE_KEY,
+            },
+            body: {
+              imageBase64: base64,
+              language,
+              cropHint: activeCrop !== "auto" ? activeCrop : undefined,
+            },
+          });
+
+          if (!fnError && data?.analysis) {
+            analysisText = data.analysis;
+          }
+        } catch (invokeErr: any) {
+          console.warn("supabase.functions.invoke backup exception:", invokeErr);
         }
       }
 
@@ -277,7 +267,7 @@ const CropScanTab = () => {
         setResult(analysisText);
         setIsOfflineMode(false);
       } else {
-        // Fallback to offline agricultural diagnostic engine
+        // Fallback to resilient offline agricultural diagnostic engine
         console.log("Online analysis unavailable, activating resilient offline plant pathology engine...");
         const offlineText = await analyzeCropImageOffline(
           base64,
@@ -359,8 +349,8 @@ const CropScanTab = () => {
     try {
       setAnalyzing(true);
       setError(null);
-      // Downscale and compress image client-side (640px, 0.70 quality) for ultra-fast, robust transmission
-      const optimized = await optimizeCropImage(file, 640, 0.7);
+      // Downscale and compress image client-side (512px, 0.68 quality) for ultra-fast, robust transmission
+      const optimized = await optimizeCropImage(file, 512, 0.68);
       setImage(optimized);
       analyzeImage(optimized, false, selectedCrop);
     } catch (err: any) {

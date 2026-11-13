@@ -21,7 +21,7 @@ serve(async (req: any) => {
       });
     }
 
-    const { imageBase64, language = "en" } = body;
+    const { imageBase64, language = "en", cropHint } = body;
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
 
@@ -55,7 +55,10 @@ serve(async (req: any) => {
       kn: "Respond in Kannada (ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರಿಸಿ).",
     };
 
+    const cropContext = cropHint && cropHint !== "auto" ? `The farmer indicates this crop is "${cropHint}". Focus diagnosis and pathology on this crop.` : "";
+
     const systemPrompt = `You are an expert agricultural plant pathologist and crop doctor assisting Indian farmers through the Raita Mitra mobile app.
+${cropContext}
 
 Analyze the uploaded image and adhere strictly to these clinical agricultural guidelines:
 

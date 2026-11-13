@@ -144,17 +144,17 @@ describe("Crop Diagnosis & Image Optimization", () => {
   it("generates clinical agricultural diagnoses offline for dark galls (Maize Common Smut) across en, kn, and hi", async () => {
     const { generateOfflineDiagnosis, analyzeCropImageOffline } = await import("@/lib/cropDiagnosticEngine");
 
-    const knDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "kn");
+    const knDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false, detectedCrop: "maize" }, "kn");
     expect(knDiagnosis).toContain("ಮೆಕ್ಕೆಜೋಳ");
     expect(knDiagnosis).toContain("ಕಾಡಿಗೆ ರೋಗ");
     expect(knDiagnosis).toContain("1800-180-1551");
 
-    const hiDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "hi");
+    const hiDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false, detectedCrop: "maize" }, "hi");
     expect(hiDiagnosis).toContain("मक्का");
     expect(hiDiagnosis).toContain("कंडुआ रोग");
     expect(hiDiagnosis).toContain("1800-180-1551");
 
-    const enDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false }, "en");
+    const enDiagnosis = generateOfflineDiagnosis({ hasDarkGalls: true, hasYellowBlight: false, isHealthyGreen: false, hasLeafSpots: false, detectedCrop: "maize" }, "en");
     expect(enDiagnosis).toContain("Maize / Corn");
     expect(enDiagnosis).toContain("Common Smut");
     expect(enDiagnosis).toContain("1800-180-1551");
@@ -162,6 +162,59 @@ describe("Crop Diagnosis & Image Optimization", () => {
     const offlineResult = await analyzeCropImageOffline("data:image/jpeg;base64,mockdata", "en");
     expect(offlineResult).toContain("Crop Identification");
     expect(offlineResult).toContain("1800-180-1551");
+  });
+
+  it("correctly identifies Paddy / Rice with Sheath Blight when water/sheath lesions are detected", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    // English
+    const enPaddy = generateOfflineDiagnosis(
+      { hasWaterOrMudBase: true, hasVerticalStalks: true, hasSheathLesions: true, detectedCrop: "paddy" },
+      "en"
+    );
+    expect(enPaddy).toContain("Paddy / Rice");
+    expect(enPaddy).toContain("Rice Sheath Blight");
+    expect(enPaddy).toContain("Rhizoctonia solani");
+    expect(enPaddy).toContain("Hexaconazole");
+    expect(enPaddy).toContain("Validamycin");
+    expect(enPaddy).toContain("1800-180-1551");
+
+    // Kannada
+    const knPaddy = generateOfflineDiagnosis(
+      { hasWaterOrMudBase: true, hasVerticalStalks: true, hasSheathLesions: true, detectedCrop: "paddy" },
+      "kn"
+    );
+    expect(knPaddy).toContain("ಭತ್ತ / ಬತ್ತ");
+    expect(knPaddy).toContain("ಕವಚ ಕೊಳೆ ರೋಗ");
+    expect(knPaddy).toContain("ಹೆಕ್ಸಾಕೊನಾಜೋಲ್");
+    expect(knPaddy).toContain("1800-180-1551");
+
+    // Hindi
+    const hiPaddy = generateOfflineDiagnosis(
+      { hasWaterOrMudBase: true, hasVerticalStalks: true, hasSheathLesions: true, detectedCrop: "paddy" },
+      "hi"
+    );
+    expect(hiPaddy).toContain("धान / चावल");
+    expect(hiPaddy).toContain("शीथ ब्लाइट");
+    expect(hiPaddy).toContain("हेक्साकोनाजोल");
+    expect(hiPaddy).toContain("1800-180-1551");
+  });
+
+  it("supports explicit cropOverride selector for Tomato, Maize, Cotton, and Paddy", async () => {
+    const { generateOfflineDiagnosis } = await import("@/lib/cropDiagnosticEngine");
+
+    const tomatoResult = generateOfflineDiagnosis({ hasYellowBlight: true }, "en", "tomato");
+    expect(tomatoResult).toContain("Tomato");
+    expect(tomatoResult).toContain("Early Blight");
+
+    const maizeResult = generateOfflineDiagnosis({}, "en", "maize");
+    expect(maizeResult).toContain("Maize / Corn");
+
+    const cottonResult = generateOfflineDiagnosis({}, "en", "cotton");
+    expect(cottonResult).toContain("Cotton");
+
+    const paddyResult = generateOfflineDiagnosis({}, "en", "paddy");
+    expect(paddyResult).toContain("Paddy / Rice");
   });
 });
 

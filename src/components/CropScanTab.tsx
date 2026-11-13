@@ -7,10 +7,21 @@ import { Capacitor } from "@capacitor/core";
 import { Camera as CapCamera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { optimizeCropImage } from "@/lib/utils";
 import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
-import { analyzeCropImageOffline } from "@/lib/cropDiagnosticEngine";
+import { analyzeCropImageOffline, type CropType } from "@/lib/cropDiagnosticEngine";
+
+export const CROPS: { id: CropType; nameEn: string; nameKn: string; nameHi: string; icon: string }[] = [
+  { id: "auto", nameEn: "Auto-Detect", nameKn: "ಸ್ವಯಂ ಪತ್ತೆ", nameHi: "स्वचालित पहचान", icon: "🔍" },
+  { id: "paddy", nameEn: "Paddy / Rice", nameKn: "ಭತ್ತ / ಬತ್ತ", nameHi: "धान / चावल", icon: "🌾" },
+  { id: "maize", nameEn: "Maize / Corn", nameKn: "ಮೆಕ್ಕೆಜೋಳ", nameHi: "मक्का", icon: "🌽" },
+  { id: "tomato", nameEn: "Tomato", nameKn: "ಟೊಮೆಟೊ", nameHi: "टमाटर", icon: "🍅" },
+  { id: "cotton", nameEn: "Cotton", nameKn: "ಹತ್ತಿ", nameHi: "कपास", icon: "☁️" },
+  { id: "chilli", nameEn: "Chilli", nameKn: "ಮೆಣಸಿನಕಾಯಿ", nameHi: "मिर्च", icon: "🌶️" },
+  { id: "wheat", nameEn: "Wheat", nameKn: "ಗೋಧಿ", nameHi: "गेहूं", icon: "🌾" },
+];
 
 const CropScanTab = () => {
   const { t, language } = useLanguage();
+  const [selectedCrop, setSelectedCrop] = useState<CropType>("auto");
   const [image, setImage] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -86,7 +97,7 @@ const CropScanTab = () => {
         // Automatically optimize/compress image to lightweight size (640px, quality 0.70)
         const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
         setImage(optimized);
-        analyzeImage(optimized);
+        analyzeImage(optimized, false, selectedCrop);
       }
     } catch (err: any) {
       if (err?.message?.includes("User cancelled") || err?.message?.includes("cancelled")) {
@@ -155,10 +166,14 @@ const CropScanTab = () => {
     stopCamera();
     const optimized = await optimizeCropImage(rawBase64, 640, 0.7);
     setImage(optimized);
-    analyzeImage(optimized);
+    analyzeImage(optimized, false, selectedCrop);
   };
 
-  const analyzeImage = async (base64: string, forceOnline = false) => {
+  const analyzeImage = async (base64: string, forceOnline = false, cropHint?: CropType) => {
+    const activeCrop = cropHint || selectedCrop;
+    if (cropHint && cropHint !== selectedCrop) {
+      setSelectedCrop(cropHint);
+    }
     setResult(null);
     setError(null);
     setIsOfflineMode(false);
@@ -169,7 +184,11 @@ const CropScanTab = () => {
     // If client is completely offline without internet, immediately use offline pathology engine
     if (typeof navigator !== "undefined" && !navigator.onLine && !forceOnline) {
       try {
-        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        const offlineText = await analyzeCropImageOffline(
+          base64,
+          (language as "en" | "hi" | "kn") || "en",
+          activeCrop
+        );
         setResult(offlineText);
         setIsOfflineMode(true);
         setAnalyzing(false);
@@ -189,7 +208,11 @@ const CropScanTab = () => {
           headers: {
             apikey: SUPABASE_PUBLISHABLE_KEY,
           },
-          body: { imageBase64: base64, language },
+          body: {
+            imageBase64: base64,
+            language,
+            cropHint: activeCrop !== "auto" ? activeCrop : undefined,
+          },
         });
 
         if (!fnError && data?.analysis) {
@@ -218,7 +241,11 @@ const CropScanTab = () => {
               apikey: SUPABASE_PUBLISHABLE_KEY,
               Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
             },
-            body: JSON.stringify({ imageBase64: base64, language }),
+            body: JSON.stringify({
+              imageBase64: base64,
+              language,
+              cropHint: activeCrop !== "auto" ? activeCrop : undefined,
+            }),
             signal: controller.signal,
           });
           clearTimeout(timeoutId);
@@ -252,7 +279,11 @@ const CropScanTab = () => {
       } else {
         // Fallback to offline agricultural diagnostic engine
         console.log("Online analysis unavailable, activating resilient offline plant pathology engine...");
-        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        const offlineText = await analyzeCropImageOffline(
+          base64,
+          (language as "en" | "hi" | "kn") || "en",
+          activeCrop
+        );
         if (offlineText) {
           setResult(offlineText);
           setIsOfflineMode(true);
@@ -263,7 +294,11 @@ const CropScanTab = () => {
     } catch (err: any) {
       console.error("Analysis error, attempting offline diagnostic engine:", err);
       try {
-        const offlineText = await analyzeCropImageOffline(base64, (language as "en" | "hi" | "kn") || "en");
+        const offlineText = await analyzeCropImageOffline(
+          base64,
+          (language as "en" | "hi" | "kn") || "en",
+          activeCrop
+        );
         if (offlineText) {
           setResult(offlineText);
           setIsOfflineMode(true);
@@ -327,7 +362,7 @@ const CropScanTab = () => {
       // Downscale and compress image client-side (640px, 0.70 quality) for ultra-fast, robust transmission
       const optimized = await optimizeCropImage(file, 640, 0.7);
       setImage(optimized);
-      analyzeImage(optimized);
+      analyzeImage(optimized, false, selectedCrop);
     } catch (err: any) {
       setAnalyzing(false);
       setError(
@@ -384,6 +419,38 @@ const CropScanTab = () => {
       {/* Upload / Camera Buttons */}
       {!image && !showCamera && (
         <div className="space-y-4">
+          {/* Crop Selector / Filter Pills */}
+          <div className="bg-card rounded-2xl p-3.5 border border-border space-y-2 shadow-sm">
+            <label className="block text-xs font-semibold text-foreground/90">
+              {language === "kn"
+                ? "ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ (ಅಥವಾ ಸ್ವಯಂ ಪತ್ತೆ ಬಿಡಿ):"
+                : language === "hi"
+                ? "फसल चुनें (या स्वचालित पहचान छोड़ें):"
+                : "Select Crop (or leave as Auto-Detect):"}
+            </label>
+            <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none -mx-1 px-1">
+              {CROPS.map((c) => {
+                const isSelected = selectedCrop === c.id;
+                const name = language === "kn" ? c.nameKn : language === "hi" ? c.nameHi : c.nameEn;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedCrop(c.id)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
+                      isSelected
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
+                        : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    <span>{c.icon}</span>
+                    <span>{name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 sm:gap-4">
             <button
               onClick={() => {
@@ -546,6 +613,47 @@ const CropScanTab = () => {
                   </button>
                 </div>
               )}
+              {/* Instant Crop Diagnosis Switcher */}
+              <div className="bg-card rounded-2xl p-4 border border-border space-y-2.5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    {language === "kn"
+                      ? "ರೋಗನಿರ್ಣಯ ಬೆಳೆ ಬದಲಾಯಿಸಿ (ಬೇರೆ ಬೆಳೆಯೇ?):"
+                      : language === "hi"
+                      ? "निदान फसल बदलें (यदि पहचान भिन्न है):"
+                      : "Switch Crop Diagnosis (Different crop?):"}
+                  </span>
+                  <span className="text-[11px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">
+                    {CROPS.find((c) => c.id === selectedCrop)?.nameEn || "AUTO"}
+                  </span>
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
+                  {CROPS.filter((c) => c.id !== "auto").map((c) => {
+                    const isSelected = selectedCrop === c.id;
+                    const name = language === "kn" ? c.nameKn : language === "hi" ? c.nameHi : c.nameEn;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          if (image) {
+                            analyzeImage(image, false, c.id);
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border touch-target ${
+                          isSelected
+                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                            : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                        }`}
+                      >
+                        <span>{c.icon}</span>
+                        <span>{name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3">

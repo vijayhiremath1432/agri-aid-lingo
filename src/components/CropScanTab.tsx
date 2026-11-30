@@ -394,37 +394,6 @@ const CropScanTab = () => {
       {/* Upload / Camera Buttons */}
       {!image && !showCamera && (
         <div className="space-y-4">
-          {/* Crop Selector / Filter Pills */}
-          <div className="bg-card rounded-2xl p-3.5 border border-border space-y-2 shadow-sm">
-            <label className="block text-xs font-semibold text-foreground/90">
-              {language === "kn"
-                ? "ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ:"
-                : language === "hi"
-                  ? "फसल चुनें:"
-                  : "Select Crop:"}
-            </label>
-            <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none -mx-1 px-1">
-              {CROPS.map((c) => {
-                const isSelected = selectedCrop === c.id;
-                const name = language === "kn" ? c.nameKn : language === "hi" ? c.nameHi : c.nameEn;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCrop(c.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${isSelected
-                        ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
-                        : "bg-muted/40 text-foreground border-border hover:bg-muted"
-                      }`}
-                  >
-                    <span>{c.icon}</span>
-                    <span>{name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 sm:gap-4">
             <button
               onClick={() => {
@@ -587,45 +556,6 @@ const CropScanTab = () => {
                   </button>
                 </div>
               )}
-              {/* Instant Crop Diagnosis Switcher */}
-              <div className="bg-card rounded-2xl p-4 border border-border space-y-2.5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">
-                    {language === "kn"
-                      ? "ರೋಗನಿರ್ಣಯ ಬೆಳೆ ಬದಲಾಯಿಸಿ (ಬೇರೆ ಬೆಳೆಯೇ?):"
-                      : language === "hi"
-                        ? "निदान फसल बदलें (यदि पहचान भिन्न है):"
-                        : "Switch Crop Diagnosis (Different crop?):"}
-                  </span>
-                  <span className="text-[11px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">
-                    {CROPS.find((c) => c.id === selectedCrop)?.nameEn || "AUTO"}
-                  </span>
-                </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
-                  {CROPS.map((c) => {
-                    const isSelected = selectedCrop === c.id;
-                    const name = language === "kn" ? c.nameKn : language === "hi" ? c.nameHi : c.nameEn;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          if (image) {
-                            analyzeImage(image, false, c.id);
-                          }
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border touch-target ${isSelected
-                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                            : "bg-muted/40 text-foreground border-border hover:bg-muted"
-                          }`}
-                      >
-                        <span>{c.icon}</span>
-                        <span>{name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
               <div className="bg-card rounded-2xl p-5 shadow-[var(--card-shadow)] border border-border">
                 <div className="flex items-center justify-between gap-3 mb-3">
@@ -662,6 +592,13 @@ const CropScanTab = () => {
                 <div className="prose prose-sm max-w-none text-foreground [&_strong]:text-foreground [&_li]:text-muted-foreground [&_p]:text-muted-foreground">
                   <ReactMarkdown>{result}</ReactMarkdown>
                 </div>
+                <p className="mt-4 pt-3 border-t border-border text-xs text-muted-foreground italic">
+                  {language === "kn"
+                    ? "ಗಮನಿಸಿ: AI ತಪ್ಪುಗಳನ್ನು ಮಾಡಬಹುದು. ದಯವಿಟ್ಟು ಪ್ರಮುಖ ಮಾಹಿತಿಯನ್ನು ಕೃಷಿ ತಜ್ಞರೊಂದಿಗೆ ಪರಿಶೀಲಿಸಿ."
+                    : language === "hi"
+                      ? "नोट: AI गलतियाँ कर सकता है। कृपया महत्वपूर्ण जानकारी की पुष्टि कृषि विशेषज्ञ से करें।"
+                      : "Note: AI can make mistakes. Please verify important crop advice with an agricultural expert."}
+                </p>
               </div>
 
               {/* Expert Verification & Toll Free Helpline Banner */}

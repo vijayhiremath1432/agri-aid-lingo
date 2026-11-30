@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "allowImportingTsExtensions": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
     "lib": [
@@ -25,7 +27,10 @@
     "strict": false,
     "target": "ES2020",
     "types": [
-      "vitest/globals"
+      "vitest/globals",
+      "react",
+      "react-dom",
+      "node"
     ],
     "useDefineForClassFields": true
   },

@@ -10,7 +10,6 @@ import { playTextToSpeech, stopTextToSpeech } from "@/lib/textToSpeech";
 import { analyzeCropImageOffline, type CropType } from "@/lib/cropDiagnosticEngine";
 
 export const CROPS: { id: CropType; nameEn: string; nameKn: string; nameHi: string; icon: string }[] = [
-  { id: "auto", nameEn: "Auto-Detect", nameKn: "ಸ್ವಯಂ ಪತ್ತೆ", nameHi: "स्वचालित पहचान", icon: "🔍" },
   { id: "sugarcane", nameEn: "Sugarcane", nameKn: "ಕಬ್ಬು", nameHi: "गन्ना", icon: "🎋" },
   { id: "paddy", nameEn: "Paddy / Rice", nameKn: "ಭತ್ತ / ಬತ್ತ", nameHi: "धान / चावल", icon: "🌾" },
   { id: "maize", nameEn: "Maize / Corn", nameKn: "ಮೆಕ್ಕೆಜೋಳ", nameHi: "मक्का", icon: "🌽" },
@@ -22,7 +21,7 @@ export const CROPS: { id: CropType; nameEn: string; nameKn: string; nameHi: stri
 
 const CropScanTab = () => {
   const { t, language } = useLanguage();
-  const [selectedCrop, setSelectedCrop] = useState<CropType>("auto");
+  const [selectedCrop, setSelectedCrop] = useState<CropType>("sugarcane");
   const [image, setImage] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -146,8 +145,8 @@ const CropScanTab = () => {
         language === "kn"
           ? "ಕ್ಯಾಮೆರಾ ಪ್ರವೇಶ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ."
           : language === "hi"
-          ? "कैमरा एक्सेस अस्वीकृत। कृपया सेटिंग्स में अनुमति दें।"
-          : "Camera access denied. Please allow camera permission in settings."
+            ? "कैमरा एक्सेस अस्वीकृत। कृपया सेटिंग्स में अनुमति दें।"
+            : "Camera access denied. Please allow camera permission in settings."
       );
     }
   };
@@ -290,22 +289,22 @@ const CropScanTab = () => {
           language === "kn"
             ? "ಸರ್ವರ್ ಕಾರ್ಯನಿರತವಾಗಿದೆ. ದಯವಿಟ್ಟು ಕೆಲವು ಕ್ಷಣಗಳ ನಂತರ 'ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ' ಕ್ಲಿಕ್ ಮಾಡಿ."
             : language === "hi"
-            ? "सर्वर व्यस्त है। कृपया कुछ क्षणों बाद 'पुनः विश्लेषण करें' पर क्लिक करें।"
-            : "AI diagnosis limit reached. Please wait a moment and tap Retry Analysis.";
+              ? "सर्वर व्यस्त है। कृपया कुछ क्षणों बाद 'पुनः विश्लेषण करें' पर क्लिक करें।"
+              : "AI diagnosis limit reached. Please wait a moment and tap Retry Analysis.";
       } else if (err?.message === "QUOTA_EXHAUSTED" || err?.message?.includes("402")) {
         userMsg =
           language === "kn"
             ? "AI ಸೇವಾ ಮಿತಿ ತಲುಪಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ."
             : language === "hi"
-            ? "AI सेवा कोटा समाप्त हो गया है। कृपया बाद में प्रयास करें।"
-            : "AI service quota exhausted. Please try again later.";
+              ? "AI सेवा कोटा समाप्त हो गया है। कृपया बाद में प्रयास करें।"
+              : "AI service quota exhausted. Please try again later.";
       } else {
         userMsg =
           language === "kn"
             ? "ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಮತ್ತೆ ವಿಶ್ಲೇಷಿಸಿ."
             : language === "hi"
-            ? "छवि विश्लेषण विफल रहा। कृपया अच्छी रोशनी में पुनः फ़ोटो लें या पुनः विश्लेषण करें।"
-            : "Failed to analyze image. Please check lighting and tap Retry Analysis.";
+              ? "छवि विश्लेषण विफल रहा। कृपया अच्छी रोशनी में पुनः फ़ोटो लें या पुनः विश्लेषण करें।"
+              : "Failed to analyze image. Please check lighting and tap Retry Analysis.";
       }
       setError(userMsg);
     } finally {
@@ -326,8 +325,8 @@ const CropScanTab = () => {
         language === "kn"
           ? "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಚಿತ್ರ ಫೈಲ್ (JPG, PNG, WebP) ಆಯ್ಕೆಮಾಡಿ."
           : language === "hi"
-          ? "कृपया एक वैध छवि फ़ाइल (JPG, PNG, WebP) चुनें।"
-          : "Please select a valid image file (JPG, PNG, WebP)."
+            ? "कृपया एक वैध छवि फ़ाइल (JPG, PNG, WebP) चुनें।"
+            : "Please select a valid image file (JPG, PNG, WebP)."
       );
       return;
     }
@@ -345,8 +344,8 @@ const CropScanTab = () => {
         language === "kn"
           ? "ಚಿತ್ರವನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಬೇರೆ ಚಿತ್ರ ಪ್ರಯತ್ನಿಸಿ."
           : language === "hi"
-          ? "छवि को प्रोसेस नहीं किया जा सका। कृपया दूसरी छवि आज़माएँ।"
-          : "Unable to process image file. Please try another image."
+            ? "छवि को प्रोसेस नहीं किया जा सका। कृपया दूसरी छवि आज़माएँ।"
+            : "Unable to process image file. Please try another image."
       );
     }
   };
@@ -399,10 +398,10 @@ const CropScanTab = () => {
           <div className="bg-card rounded-2xl p-3.5 border border-border space-y-2 shadow-sm">
             <label className="block text-xs font-semibold text-foreground/90">
               {language === "kn"
-                ? "ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ (ಅಥವಾ ಸ್ವಯಂ ಪತ್ತೆ ಬಿಡಿ):"
+                ? "ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ:"
                 : language === "hi"
-                ? "फसल चुनें (या स्वचालित पहचान छोड़ें):"
-                : "Select Crop (or leave as Auto-Detect):"}
+                  ? "फसल चुनें:"
+                  : "Select Crop:"}
             </label>
             <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none -mx-1 px-1">
               {CROPS.map((c) => {
@@ -413,11 +412,10 @@ const CropScanTab = () => {
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedCrop(c.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
-                      isSelected
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${isSelected
                         ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
                         : "bg-muted/40 text-foreground border-border hover:bg-muted"
-                    }`}
+                      }`}
                   >
                     <span>{c.icon}</span>
                     <span>{name}</span>
@@ -467,8 +465,8 @@ const CropScanTab = () => {
                 {language === "kn"
                   ? "ನಿಖರವಾದ ರೋಗನಿರ್ಣಯಕ್ಕಾಗಿ ಸಲಹೆಗಳು:"
                   : language === "hi"
-                  ? "सटीक निदान के लिए महत्वपूर्ण सुझाव:"
-                  : "Tips for accurate AI diagnosis:"}
+                    ? "सटीक निदान के लिए महत्वपूर्ण सुझाव:"
+                    : "Tips for accurate AI diagnosis:"}
               </span>
             </div>
             <ul className="list-disc pl-5 space-y-1 text-muted-foreground text-xs leading-relaxed">
@@ -476,22 +474,22 @@ const CropScanTab = () => {
                 {language === "kn"
                   ? "ಬೆಳೆಯ ಎಲೆ, ಕಾಂಡ ಅಥವಾ ಹಾನಿಗೊಳಗಾದ ಭಾಗದ ಹತ್ತಿರದಿಂದ ಫೋಟೋ ತೆಗೆಯಿರಿ."
                   : language === "hi"
-                  ? "फसल की पत्ती, तने या प्रभावित हिस्से की साफ़ व करीबी फोटो लें।"
-                  : "Take a clear, close-up photo of the affected leaf, stem, or spot."}
+                    ? "फसल की पत्ती, तने या प्रभावित हिस्से की साफ़ व करीबी फोटो लें।"
+                    : "Take a clear, close-up photo of the affected leaf, stem, or spot."}
               </li>
               <li>
                 {language === "kn"
                   ? "ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಫೋಟೋ ತೆಗೆಯಿರಿ (ಮಸುಕಾದ ಫೋಟೋಗಳನ್ನು ತಪ್ಪಿಸಿ)."
                   : language === "hi"
-                  ? "अच्छी रोशनी में फोटो लें (धुंधली फोटो से बचें)।"
-                  : "Ensure good natural daylight and keep the subject sharp and in focus."}
+                    ? "अच्छी रोशनी में फोटो लें (धुंधली फोटो से बचें)।"
+                    : "Ensure good natural daylight and keep the subject sharp and in focus."}
               </li>
               <li>
                 {language === "kn"
                   ? "ಆರೋಗ್ಯಕರ ಸಸ್ಯಗಳಿಗೆ, AI ಆರೋಗ್ಯ ಸ್ಥಿತಿ ದೃಢೀಕರಿಸಿ ಪೋಷಕಾಂಶ ನಿರ್ವಹಣೆ ನೀಡುತ್ತದೆ."
                   : language === "hi"
-                  ? "स्वस्थ फसलों के लिए, AI स्वास्थ्य की पुष्टि कर मौसमी पोषण सलाह देगा।"
-                  : "For healthy plants, AI will confirm vitality and suggest seasonal nutrition tips."}
+                    ? "स्वस्थ फसलों के लिए, AI स्वास्थ्य की पुष्टि कर मौसमी पोषण सलाह देगा।"
+                    : "For healthy plants, AI will confirm vitality and suggest seasonal nutrition tips."}
               </li>
             </ul>
           </div>
@@ -530,8 +528,8 @@ const CropScanTab = () => {
                 {language === "kn"
                   ? "AI ನಿಮ್ಮ ಬೆಳೆಯನ್ನು ಸೂಕ್ಷ್ಮವಾಗಿ ಪರೀಕ್ಷಿಸುತ್ತಿದೆ, ದಯವಿಟ್ಟು ನಿರೀಕ್ಷಿಸಿ..."
                   : language === "hi"
-                  ? "AI आपकी फसल की बारीकी से जांच कर रहा है, कृपया प्रतीक्षा करें..."
-                  : "AI is examining your crop pathology in detail, please wait..."}
+                    ? "AI आपकी फसल की बारीकी से जांच कर रहा है, कृपया प्रतीक्षा करें..."
+                    : "AI is examining your crop pathology in detail, please wait..."}
               </p>
             </div>
           ) : error ? (
@@ -576,8 +574,8 @@ const CropScanTab = () => {
                       {language === "kn"
                         ? "ಆಫ್‌ಲೈನ್ ಕೃಷಿ ಜ್ಞಾನಕೋಶದಿಂದ ರೋಗನಿರ್ಣಯ ನೀಡಲಾಗಿದೆ (ನೆಟ್‌ವರ್ಕ್ ನಿಧಾನವಾಗಿದೆ)."
                         : language === "hi"
-                        ? "ऑफ़लाइन कृषि ज्ञानकोष से रोग निदान दिया गया है (नेटवर्क धीमा है)।"
-                        : "Advisory generated via Offline Agricultural Knowledgebase (slow network)."}
+                          ? "ऑफ़लाइन कृषि ज्ञानकोष से रोग निदान दिया गया है (नेटवर्क धीमा है)।"
+                          : "Advisory generated via Offline Agricultural Knowledgebase (slow network)."}
                     </span>
                   </div>
                   <button
@@ -596,8 +594,8 @@ const CropScanTab = () => {
                     {language === "kn"
                       ? "ರೋಗನಿರ್ಣಯ ಬೆಳೆ ಬದಲಾಯಿಸಿ (ಬೇರೆ ಬೆಳೆಯೇ?):"
                       : language === "hi"
-                      ? "निदान फसल बदलें (यदि पहचान भिन्न है):"
-                      : "Switch Crop Diagnosis (Different crop?):"}
+                        ? "निदान फसल बदलें (यदि पहचान भिन्न है):"
+                        : "Switch Crop Diagnosis (Different crop?):"}
                   </span>
                   <span className="text-[11px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">
                     {CROPS.find((c) => c.id === selectedCrop)?.nameEn || "AUTO"}
@@ -616,11 +614,10 @@ const CropScanTab = () => {
                             analyzeImage(image, false, c.id);
                           }
                         }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border touch-target ${
-                          isSelected
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border touch-target ${isSelected
                             ? "bg-primary text-primary-foreground border-primary shadow-sm"
                             : "bg-muted/40 text-foreground border-border hover:bg-muted"
-                        }`}
+                          }`}
                       >
                         <span>{c.icon}</span>
                         <span>{name}</span>
@@ -653,11 +650,10 @@ const CropScanTab = () => {
                         });
                       }
                     }}
-                    className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-semibold transition-all touch-target ${
-                      isSpeaking
+                    className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-semibold transition-all touch-target ${isSpeaking
                         ? "bg-destructive/10 text-destructive border border-destructive/20"
                         : "bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
-                    }`}
+                      }`}
                   >
                     {isSpeaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                     <span>{isSpeaking ? t("stopSpeaking") : t("speakResponse")}</span>

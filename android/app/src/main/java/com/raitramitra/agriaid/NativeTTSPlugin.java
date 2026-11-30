@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -169,7 +170,9 @@ public class NativeTTSPlugin extends Plugin {
         }
 
         tts.setLanguage(locale);
-        tts.setSpeechRate(rate != null ? rate.floatValue() : 0.9f);
+        selectBestNeuralVoice(locale);
+        tts.setPitch(1.0f);
+        tts.setSpeechRate(rate != null ? rate.floatValue() : 0.95f);
 
         // Split text into chunks of <= 800 characters to prevent Android's buffer limit error
         List<String> chunks = splitText(text, 800);
@@ -246,6 +249,57 @@ public class NativeTTSPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("available", available);
         call.resolve(ret);
+    }
+
+    private void selectBestNeuralVoice(Locale targetLocale) {
+        if (tts == null) return;
+        try {
+            java.util.Set<Voice> voices = tts.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+
+            Voice bestVoice = null;
+            int bestScore = -1;
+
+            for (Voice voice : voices) {
+                if (voice == null || voice.getLocale() == null) continue;
+                if (!voice.getLocale().getLanguage().equalsIgnoreCase(targetLocale.getLanguage())) continue;
+
+                java.util.Set<String> features = voice.getFeatures();
+                if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                    continue;
+                }
+
+                int score = 0;
+                if (voice.getLocale().getCountry().equalsIgnoreCase(targetLocale.getCountry())) {
+                    score += 100;
+                }
+                int quality = voice.getQuality();
+                if (quality >= Voice.QUALITY_VERY_HIGH) {
+                    score += 60;
+                } else if (quality >= Voice.QUALITY_HIGH) {
+                    score += 40;
+                } else if (quality >= Voice.QUALITY_NORMAL) {
+                    score += 20;
+                }
+
+                String name = voice.getName() != null ? voice.getName().toLowerCase(Locale.ROOT) : "";
+                if (name.contains("network") || name.contains("neural") || name.contains("wavenet")) {
+                    score += 15;
+                }
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestVoice = voice;
+                }
+            }
+
+            if (bestVoice != null) {
+                tts.setVoice(bestVoice);
+                Log.d(TAG, "Selected voice: " + bestVoice.getName() + " (quality=" + bestVoice.getQuality() + ")");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not select neural voice, using default locale voice", e);
+        }
     }
 
     @Override

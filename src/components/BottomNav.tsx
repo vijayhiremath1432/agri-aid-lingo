@@ -1,12 +1,13 @@
+import type { FC } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Home, ScanLine, Mic, Landmark, HeadphonesIcon, BarChart3 } from "lucide-react";
+import { Home, ScanLine, Landmark, HeadphonesIcon, BarChart3 } from "lucide-react";
 
 interface BottomNavProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
 }
 
-const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
+const BottomNav: FC<BottomNavProps> = ({ activeTab, onTabChange }) => {
   const { t } = useLanguage();
 
   const tabs = [

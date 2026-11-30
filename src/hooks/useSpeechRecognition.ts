@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import {
   AudioRecorderSession,
   isApplePlatform,
@@ -8,6 +8,20 @@ import {
   type SupportedLanguage,
 } from "@/lib/audioRecorder";
 import { stopTextToSpeech } from "@/lib/textToSpeech";
+
+interface NativeSpeechPlugin {
+  isAvailable(): Promise<{ available: boolean }>;
+  start(options: { lang: string }): Promise<{ started: boolean; lang: string }>;
+  stop(): Promise<{ stopped: boolean }>;
+  cancel(): Promise<{ cancelled: boolean }>;
+  addListener(eventName: "onStart", listenerFunc: () => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: "onPartialResult", listenerFunc: (data: { text: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: "onResult", listenerFunc: (data: { text: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: "onError", listenerFunc: (data: { error: string; code?: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  removeAllListeners(): Promise<void>;
+}
+
+const NativeSpeech = registerPlugin<NativeSpeechPlugin>("NativeSpeech");
 
 interface UseSpeechRecognitionOptions {
   recognitionLang: string;
@@ -129,7 +143,8 @@ export const useSpeechRecognition = ({
 
   const recognitionRef = useRef<any>(null);
   const audioRecorderRef = useRef<AudioRecorderSession | null>(null);
-  const modeRef = useRef<"webspeech" | "audiorecorder">("webspeech");
+  const modeRef = useRef<"webspeech" | "audiorecorder" | "nativespeech">("webspeech");
+  const nativeListenersRef = useRef<Array<{ remove: () => Promise<void> }>>([]);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -387,9 +402,97 @@ export const useSpeechRecognition = ({
     uiLanguage,
   ]);
 
+  const clearNativeListeners = useCallback(async () => {
+    const listeners = nativeListenersRef.current;
+    nativeListenersRef.current = [];
+    await Promise.all(listeners.map((l) => l.remove().catch(() => {})));
+  }, []);
+
+  // Starts native Android SpeechRecognizer for accurate Kannada, Hindi, and English speech recognition
+  const startNativeSpeech = useCallback(async (): Promise<boolean> => {
+    try {
+      const { available } = await NativeSpeech.isAvailable();
+      if (!available) return false;
+
+      await clearNativeListeners();
+      modeRef.current = "nativespeech";
+      hadErrorRef.current = false;
+      resetTranscript();
+
+      const targetLang =
+        uiLanguage === "kn" ? "kn-IN" : uiLanguage === "hi" ? "hi-IN" : recognitionLang || "en-IN";
+
+      const lStart = await NativeSpeech.addListener("onStart", () => {
+        setIsRecording(true);
+        setIsProcessing(false);
+      });
+
+      const lPartial = await NativeSpeech.addListener("onPartialResult", ({ text }) => {
+        if (text) {
+          latestTranscriptRef.current = text;
+          setTranscript(text);
+        }
+      });
+
+      const lResult = await NativeSpeech.addListener("onResult", ({ text }) => {
+        setIsRecording(false);
+        setIsProcessing(false);
+        void clearNativeListeners();
+        const cleaned = (text || "").trim();
+        if (cleaned) {
+          finalTranscriptRef.current = cleaned;
+          latestTranscriptRef.current = cleaned;
+          setTranscript(cleaned);
+          onFinalResult?.(cleaned);
+        } else {
+          onError?.(getLocalizedMessage(uiLanguage, "noSpeech"));
+        }
+      });
+
+      const lError = await NativeSpeech.addListener("onError", ({ error }) => {
+        setIsRecording(false);
+        setIsProcessing(false);
+        void clearNativeListeners();
+        hadErrorRef.current = true;
+        if (error === "language-not-supported") {
+          // Fallback to audio recording + AI transcription if offline/device lacks language pack
+          void startAudioRecording();
+          return;
+        }
+        const message = getSpeechErrorMessage(error, uiLanguage);
+        if (message) onError?.(message);
+      });
+
+      nativeListenersRef.current = [lStart, lPartial, lResult, lError];
+      await NativeSpeech.start({ lang: targetLang });
+      setIsRecording(true);
+      return true;
+    } catch (err: any) {
+      await clearNativeListeners();
+      setIsRecording(false);
+      setIsProcessing(false);
+      const errMsg = typeof err === "string" ? err : err?.message || "";
+      if (errMsg.includes("not-allowed")) {
+        onError?.(getLocalizedMessage(uiLanguage, "permission"));
+        return true;
+      }
+      return false;
+    }
+  }, [clearNativeListeners, onError, onFinalResult, recognitionLang, resetTranscript, startAudioRecording, uiLanguage]);
+
   const stopRecognition = useCallback(async () => {
     clearAutoStopTimer();
     clearRetryTimer();
+
+    // If using Native Android SpeechRecognizer
+    if (modeRef.current === "nativespeech") {
+      setIsRecording(false);
+      setIsProcessing(true);
+      try {
+        await NativeSpeech.stop();
+      } catch {}
+      return;
+    }
 
     // If using Web Speech API
     if (modeRef.current === "webspeech") {
@@ -457,7 +560,13 @@ export const useSpeechRecognition = ({
 
     retryCountRef.current = 0;
 
-    // 1. On native mobile apps (Capacitor on Android/iOS), use the audio recorder session
+    // 1. On native Android, prefer Google SpeechRecognizer (supports kn-IN, hi-IN, en-IN directly)
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
+      const started = await startNativeSpeech();
+      if (started) return;
+    }
+
+    // 2. On native mobile apps (iOS or Android fallback), use the audio recorder session
     if (Capacitor.isNativePlatform()) {
       void startAudioRecording();
       return;
@@ -488,7 +597,7 @@ export const useSpeechRecognition = ({
 
     // 4. In standard web browsers (Chrome, Edge, Safari for en/hi), start Web Speech API with fallback ladder
     void startWebSpeech();
-  }, [clearAutoStopTimer, clearRetryTimer, onError, recognitionLang, startAudioRecording, startWebSpeech, uiLanguage]);
+  }, [clearAutoStopTimer, clearRetryTimer, onError, recognitionLang, startAudioRecording, startNativeSpeech, startWebSpeech, uiLanguage]);
 
   useEffect(() => {
     return () => {
@@ -497,12 +606,16 @@ export const useSpeechRecognition = ({
       detachWebSpeechHandlers();
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
+      void clearNativeListeners();
+      if (modeRef.current === "nativespeech") {
+        NativeSpeech.cancel().catch(() => {});
+      }
       if (audioRecorderRef.current) {
         audioRecorderRef.current.cancel();
         audioRecorderRef.current = null;
       }
     };
-  }, [clearAutoStopTimer, clearRetryTimer, detachWebSpeechHandlers]);
+  }, [clearAutoStopTimer, clearNativeListeners, clearRetryTimer, detachWebSpeechHandlers]);
 
   return {
     isRecording,

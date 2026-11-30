@@ -7,6 +7,7 @@ import Speech
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
+    private let audioSessionQueue = DispatchQueue(label: "com.raitramitra.agriaid.audiosession", qos: .userInitiated)
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Configure audio session to enable microphone recording and speaker playback
@@ -15,31 +16,54 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     private func configureAudioSession() {
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(
-                .playAndRecord,
-                mode: .default,
-                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
-            )
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-            // Request microphone recording permission at launch (matching Android runtime check)
-            if #available(iOS 17.0, *) {
-                AVAudioApplication.requestRecordPermission { granted in
-                    print("iOS Microphone recording permission granted: \(granted)")
-                }
-            } else {
-                session.requestRecordPermission { granted in
-                    print("iOS Microphone recording permission granted: \(granted)")
-                }
+        let session = AVAudioSession.sharedInstance()
+        audioSessionQueue.async {
+            do {
+                try session.setCategory(
+                    .playAndRecord,
+                    mode: .default,
+                    options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
+                )
+            } catch {
+                print("Failed to configure AVAudioSession category: \(error)")
             }
+            self.activateAudioSession(session)
+        }
 
-            // Request speech recognition authorization
-            SFSpeechRecognizer.requestAuthorization { authStatus in
-                print("iOS Speech recognition authorized: \(authStatus == .authorized)")
+        // Request microphone recording permission at launch (matching Android runtime check)
+        if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission { granted in
+                print("iOS Microphone recording permission granted: \(granted)")
             }
-        } catch {
-            print("Failed to configure AVAudioSession: \(error)")
+        } else {
+            session.requestRecordPermission { granted in
+                print("iOS Microphone recording permission granted: \(granted)")
+            }
+        }
+
+        // Request speech recognition authorization
+        SFSpeechRecognizer.requestAuthorization { authStatus in
+            print("iOS Speech recognition authorized: \(authStatus == .authorized)")
+        }
+    }
+
+    private func activateAudioSession(_ session: AVAudioSession = AVAudioSession.sharedInstance()) {
+        if #available(iOS 27.0, *) {
+            session.activate(options: []) { activated, error in
+                if let error {
+                    print("Failed to activate AVAudioSession: \(error)")
+                } else if !activated {
+                    print("AVAudioSession activation returned false")
+                }
+            }
+        } else {
+            audioSessionQueue.async {
+                do {
+                    try session.setActive(true, options: .notifyOthersOnDeactivation)
+                } catch {
+                    print("Failed to activate AVAudioSession: \(error)")
+                }
+            }
         }
     }
 
@@ -59,9 +83,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         // Reactivate audio session when returning to foreground
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {}
+        activateAudioSession()
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

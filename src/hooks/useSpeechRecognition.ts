@@ -147,6 +147,7 @@ export const useSpeechRecognition = ({
   const nativeListenersRef = useRef<Array<{ remove: () => Promise<void> }>>([]);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const silenceStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const latestTranscriptRef = useRef("");
   const finalTranscriptRef = useRef("");
@@ -172,6 +173,13 @@ export const useSpeechRecognition = ({
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearSilenceStopTimer = useCallback(() => {
+    if (silenceStopTimerRef.current) {
+      clearTimeout(silenceStopTimerRef.current);
+      silenceStopTimerRef.current = null;
     }
   }, []);
 
@@ -273,7 +281,7 @@ export const useSpeechRecognition = ({
 
     const recognition = new SpeechRecognition();
     recognition.lang = targetLang;
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = useInterim;
     recognition.maxAlternatives = 1;
 
@@ -291,9 +299,9 @@ export const useSpeechRecognition = ({
         const text = result?.[0]?.transcript ?? "";
 
         if (result?.isFinal) {
-          finalText += text;
+          finalText = `${finalText} ${text}`.trim();
         } else {
-          interimText += text;
+          interimText = `${interimText} ${text}`.trim();
         }
       }
 
@@ -303,12 +311,20 @@ export const useSpeechRecognition = ({
       finalTranscriptRef.current = normalizedFinalText;
       latestTranscriptRef.current = combinedTranscript;
       setTranscript(combinedTranscript);
+
+      // Auto-stop after 2.2s of silence once the user has started speaking
+      if (combinedTranscript) {
+        clearSilenceStopTimer();
+        silenceStopTimerRef.current = setTimeout(() => {
+          try {
+            recognition.stop();
+          } catch {}
+        }, 2200);
+      }
     };
 
     recognition.onspeechend = () => {
-      try {
-        recognition.stop();
-      } catch {}
+      // Let continuous mode + silenceStopTimer handle end-of-utterance without cutting off mid-sentence
     };
 
     recognition.onerror = (event: any) => {
@@ -332,6 +348,21 @@ export const useSpeechRecognition = ({
         return;
       }
 
+      const canFallbackToAudioRecorder =
+        typeof navigator !== "undefined" &&
+        Boolean(navigator.mediaDevices?.getUserMedia) &&
+        navigator.onLine !== false;
+
+      if (
+        canFallbackToAudioRecorder &&
+        (errorKey === "network" || errorKey === "service-not-allowed")
+      ) {
+        detachWebSpeechHandlers();
+        recognitionRef.current = null;
+        void startAudioRecording();
+        return;
+      }
+
       hadErrorRef.current = true;
       setIsRecording(false);
       detachWebSpeechHandlers();
@@ -348,6 +379,10 @@ export const useSpeechRecognition = ({
       if (errorKey === "language-not-supported") {
         if (retryIndex < fallbackLadder.length - 1) {
           void startWebSpeech(retryIndex + 1);
+          return;
+        }
+        if (canFallbackToAudioRecorder) {
+          void startAudioRecording();
           return;
         }
         const msg =
@@ -368,6 +403,7 @@ export const useSpeechRecognition = ({
     };
 
     recognition.onend = () => {
+      clearSilenceStopTimer();
       setIsRecording(false);
       const finalText = (finalTranscriptRef.current || latestTranscriptRef.current).trim();
       detachWebSpeechHandlers();
@@ -399,6 +435,7 @@ export const useSpeechRecognition = ({
     onFinalResult,
     recognitionLang,
     resetTranscript,
+    startAudioRecording,
     uiLanguage,
   ]);
 
@@ -483,6 +520,7 @@ export const useSpeechRecognition = ({
   const stopRecognition = useCallback(async () => {
     clearAutoStopTimer();
     clearRetryTimer();
+    clearSilenceStopTimer();
 
     // If using Native Android SpeechRecognizer
     if (modeRef.current === "nativespeech") {
@@ -573,8 +611,17 @@ export const useSpeechRecognition = ({
     }
 
     // 2. On web, check for browser SpeechRecognition API support
+    const canRecordAudio =
+      typeof navigator !== "undefined" &&
+      Boolean(navigator.mediaDevices?.getUserMedia) &&
+      navigator.onLine !== false;
+
     const SpeechRecognition = getSpeechRecognitionConstructor();
     if (!SpeechRecognition) {
+      if (canRecordAudio) {
+        void startAudioRecording();
+        return;
+      }
       const msg =
         uiLanguage === "kn"
           ? "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು Google Chrome ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ."
@@ -587,6 +634,10 @@ export const useSpeechRecognition = ({
 
     // 3. Apple Safari on iOS/macOS lacks Kannada speech recognition in WebKit
     if (isApplePlatform() && (recognitionLang.toLowerCase().startsWith("kn") || uiLanguage === "kn")) {
+      if (canRecordAudio) {
+        void startAudioRecording();
+        return;
+      }
       const msg =
         uiLanguage === "kn"
           ? "Safari ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು Google Chrome ಬಳಸಿ ಅಥವಾ ಕೆಳಗೆ ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಟೈಪ್ ಮಾಡಿ."

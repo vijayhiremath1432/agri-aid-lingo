@@ -271,6 +271,12 @@ const VoiceTab = () => {
               : t("tapToSpeak")}
       </p>
 
+      {isRecording && transcript && (
+        <p className="mt-2 px-4 py-2 rounded-xl bg-muted/60 text-sm text-foreground text-center max-w-md animate-pulse">
+          "{transcript}"
+        </p>
+      )}
+
       {/* Voice Error Notice with direct guidance to text alternative */}
       {voiceError && (
         <div className="mt-4 w-full bg-destructive/10 border border-destructive/20 rounded-2xl p-4 text-xs sm:text-sm text-destructive flex items-start gap-2.5">

@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 
 export type TTSLanguage = "en" | "hi" | "kn";
 
@@ -32,6 +33,9 @@ let currentOnStartCallback: (() => void) | null = null;
 let currentOnEndCallback: (() => void) | null = null;
 let currentOnErrorCallback: ((err: any) => void) | null = null;
 let nativeListenersInitialized = false;
+let ttsSessionId = 0;
+let geminiAbortController: AbortController | null = null;
+let activeGeminiBlobUrl: string | null = null;
 
 const langCodeMap: Record<TTSLanguage, { speechLang: string; gLang: string; nativeLang: string }> = {
   en: { speechLang: "en-IN", gLang: "en", nativeLang: "en" },
@@ -119,6 +123,22 @@ export const splitIntoSpeechChunks = (text: string, maxLen = 150): string[] => {
  * @param notifyEnd If true, invokes any active onEnd callback (e.g. user manually tapped Stop)
  */
 export const stopTextToSpeech = (notifyEnd = false): void => {
+  ttsSessionId += 1;
+
+  if (geminiAbortController) {
+    try {
+      geminiAbortController.abort();
+    } catch {}
+    geminiAbortController = null;
+  }
+
+  if (activeGeminiBlobUrl) {
+    try {
+      URL.revokeObjectURL(activeGeminiBlobUrl);
+    } catch {}
+    activeGeminiBlobUrl = null;
+  }
+
   // 1. Stop Native Android TTS
   if (Capacitor.isNativePlatform()) {
     try {
@@ -378,11 +398,129 @@ const playViaSpeechSynthesis = (
 };
 
 /**
+ * Plays speech using the Gemini 3.8 Flash-Lite TTS Supabase Edge Function.
+ * Returns true if audio playback started, false to trigger fallback engines.
+ */
+const playViaGeminiTTS = async (
+  cleanedText: string,
+  language: TTSLanguage,
+  sessionId: number,
+  onStart?: () => void,
+  onEnd?: () => void,
+  onError?: (err: any) => void
+): Promise<boolean> => {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return false;
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return false;
+
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (!isOnline) return false;
+
+  const controller = new AbortController();
+  geminiAbortController = controller;
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/gemini-tts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+      },
+      body: JSON.stringify({
+        text: cleanedText,
+        language,
+        voice: "Kore",
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+    if (geminiAbortController === controller) {
+      geminiAbortController = null;
+    }
+
+    if (sessionId !== ttsSessionId) return true; // Cancelled while fetching
+    if (!resp.ok) return false;
+
+    const data = await resp.json().catch(() => null);
+    if (!data?.audio || typeof data.audio !== "string") return false;
+    if (sessionId !== ttsSessionId) return true;
+
+    const binaryString = atob(data.audio);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+
+    const blob = new Blob([bytes], { type: data.mimeType || "audio/wav" });
+    const blobUrl = URL.createObjectURL(blob);
+    activeGeminiBlobUrl = blobUrl;
+
+    if (!sharedAudioPlayer) {
+      sharedAudioPlayer = new Audio();
+      sharedAudioPlayer.preload = "auto";
+    }
+
+    currentOnStartCallback = onStart || null;
+    currentOnEndCallback = onEnd || null;
+    currentOnErrorCallback = onError || null;
+
+    sharedAudioPlayer.onplay = () => {
+      if (sessionId === ttsSessionId) {
+        onStart?.();
+      }
+    };
+
+    sharedAudioPlayer.onended = () => {
+      if (activeGeminiBlobUrl === blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        activeGeminiBlobUrl = null;
+      }
+      if (sessionId === ttsSessionId) {
+        const cb = currentOnEndCallback;
+        currentOnStartCallback = null;
+        currentOnEndCallback = null;
+        currentOnErrorCallback = null;
+        cb?.();
+      }
+    };
+
+    sharedAudioPlayer.onerror = () => {
+      if (activeGeminiBlobUrl === blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        activeGeminiBlobUrl = null;
+      }
+      if (sessionId === ttsSessionId) {
+        const errCb = currentOnErrorCallback;
+        currentOnStartCallback = null;
+        currentOnEndCallback = null;
+        currentOnErrorCallback = null;
+        errCb?.(new Error("Gemini audio playback failed"));
+      }
+    };
+
+    sharedAudioPlayer.src = blobUrl;
+    await sharedAudioPlayer.play();
+    return true;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (geminiAbortController === controller) {
+      geminiAbortController = null;
+    }
+    if (sessionId !== ttsSessionId) return true;
+    console.warn("Gemini TTS unavailable, falling back to device TTS:", err);
+    return false;
+  }
+};
+
+/**
  * Main public entry point to play text-to-speech.
  * Multi-layer fallback ladder:
- * 1. Native Android TTS Plugin on Capacitor native mobile (Google Speech Services engine)
- * 2. Standard Web SpeechSynthesis on Web browsers (Chrome, Edge, Safari, Firefox)
- * 3. Fallback audio stream where supported
+ * 1. Gemini 3.8 Flash-Lite TTS via Supabase Edge Function (when online)
+ * 2. Native Android TTS Plugin on Capacitor native mobile (Google Speech Services engine)
+ * 3. Standard Web SpeechSynthesis on Web browsers (Chrome, Edge, Safari, Firefox)
+ * 4. Fallback audio stream where supported
  */
 export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: SpeakOptions): void => {
   const cleaned = cleanTextForSpeech(text);
@@ -391,6 +529,9 @@ export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: Sp
     return;
   }
 
+  stopTextToSpeech(false);
+  const sessionId = ttsSessionId;
+
   const config = langCodeMap[language] || langCodeMap.en;
   const chunks = splitIntoSpeechChunks(text);
   if (chunks.length === 0) {
@@ -398,37 +539,44 @@ export const playTextToSpeech = ({ text, language, onStart, onEnd, onError }: Sp
     return;
   }
 
-  // 1. Try Native Android TTS first if running on native mobile app (Capacitor)
-  if (Capacitor.isNativePlatform()) {
-    initNativeListeners();
-    currentOnStartCallback = onStart || null;
-    currentOnEndCallback = onEnd || null;
-    currentOnErrorCallback = onError || null;
-
-    NativeTTS.speak({
-      text: cleaned,
-      lang: config.nativeLang,
-      rate: 0.9,
-    })
-      .then((res) => {
-        console.log("NativeTTS speak queued successfully:", res);
-        onStart?.();
-      })
-      .catch((nativeErr) => {
-        console.warn("NativeTTS failed or language unsupported, falling back to audio stream:", nativeErr);
-        fallbackToAudioStreamOrWeb();
-      });
-    return;
-  }
-
-  // 2. On Web browsers, use Web SpeechSynthesis as the primary, standards-compliant engine
-  const synthOk = playViaSpeechSynthesis(chunks, config.speechLang, onStart, onEnd, (synthErr) => {
-    console.warn("SpeechSynthesis error on web:", synthErr);
-    onError?.(synthErr);
+  void playViaGeminiTTS(cleaned, language, sessionId, onStart, onEnd, onError).then((played) => {
+    if (played || sessionId !== ttsSessionId) return;
+    playDeviceOrWebFallback();
   });
 
-  if (!synthOk) {
-    fallbackToAudioStreamOrWeb();
+  function playDeviceOrWebFallback() {
+    // 2. Try Native Android TTS if running on native mobile app (Capacitor)
+    if (Capacitor.isNativePlatform()) {
+      initNativeListeners();
+      currentOnStartCallback = onStart || null;
+      currentOnEndCallback = onEnd || null;
+      currentOnErrorCallback = onError || null;
+
+      NativeTTS.speak({
+        text: cleaned,
+        lang: config.nativeLang,
+        rate: 0.9,
+      })
+        .then((res) => {
+          console.log("NativeTTS speak queued successfully:", res);
+          onStart?.();
+        })
+        .catch((nativeErr) => {
+          console.warn("NativeTTS failed or language unsupported, falling back to audio stream:", nativeErr);
+          fallbackToAudioStreamOrWeb();
+        });
+      return;
+    }
+
+    // 3. On Web browsers, use Web SpeechSynthesis as fallback
+    const synthOk = playViaSpeechSynthesis(chunks, config.speechLang, onStart, onEnd, (synthErr) => {
+      console.warn("SpeechSynthesis error on web:", synthErr);
+      onError?.(synthErr);
+    });
+
+    if (!synthOk) {
+      fallbackToAudioStreamOrWeb();
+    }
   }
 
   function fallbackToAudioStreamOrWeb() {
